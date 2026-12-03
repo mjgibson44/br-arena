@@ -21,11 +21,11 @@
 
 import { Trace } from '../sim/collision';
 import { GLIDE_HOVER, TICK_DT } from '../sim/constants';
-import { type GameEvent, NOBODY, PLAYER, type UserCmd, W_ROCKET } from '../sim/types';
+import { type GameEvent, NOBODY, PLAYER, type UserCmd, WEAPON_COUNT, type WeaponId, W_ROCKET } from '../sim/types';
 import { type Vec3, vcopy, vec3, vclone, vset } from '../sim/vec';
 import type { Projectile, World } from '../sim/world';
 import { ZONE_START, advanceZone } from '../sim/zone';
-import { type ClientMsg, E_BOOSTING, E_GROUND, E_OUT, E_SKIING, E_UP, S_BOUNDS, S_DOWN, S_GROUND, S_HOT, S_IN, S_JOLTED, type ServerMsg,
+import { type ClientMsg, E_BOOSTING, E_GROUND, E_OUT, E_SKIING, E_UP, PICKUP_KINDS, S_BOUNDS, S_DOWN, S_GROUND, S_HOT, S_IN, S_JOLTED, type ServerMsg,
   type Who, type Snapshot, INTERP_DELAY, mapId, packCmd } from './protocol';
 
 /** How far behind the latest word everyone else is drawn, in seconds. */
@@ -47,7 +47,10 @@ export interface Link {
 }
 
 const tr = new Trace();
+const tr2 = new Trace();
 const end = vec3();
+/** Where in your own account of yourself (see Room.self) the Arena's weapons begin. */
+const ME_ARMS = 19;
 
 export class NetClient {
   world: World | null = null;
@@ -172,7 +175,7 @@ export class NetClient {
     // The edge is on a timetable: it need not wait for word from the server to move.
     if (w.royale && !w.over && this.clock !== null) {
       advanceZone(w.zone, TICK_DT * w.zonePace);
-      w.terrain.collapseRadius = w.zone.radius;
+      w.setCollapse(w.zone.radius);
     }
     w.predict(cmd);
     const v = w.player.velocity;
@@ -209,6 +212,11 @@ export class NetClient {
       if (def.drop > 0) pr.vel.y -= def.drop * dt;
       vset(end, pr.pos.x + pr.vel.x * dt, pr.pos.y + pr.vel.y * dt, pr.pos.z + pr.vel.z * dt);
       w.terrain.traceRay(tr, pr.pos, end);
+      // (And the Arena's blocks, if they are nearer.)
+      if (w.solids && w.solids.trace(tr2, pr.pos, end).fraction < tr.fraction) {
+        tr.fraction = tr2.fraction;
+        vcopy(tr.endpos, tr2.endpos);
+      }
       if (tr.fraction < 1) {
         vcopy(pr.pos, tr.endpos);
         this.stuck.set(pr.id, w.time);
@@ -297,7 +305,7 @@ export class NetClient {
     w.zone.moving = snap.z[0] < ZONE_START;
     // (And on to where it will be when the server acts on what you are doing now: you are that far ahead of it.)
     if (w.royale && !w.over) for (let i = this.pending.filter((c) => c.seq > snap.ack).length; i > 0; i--) advanceZone(w.zone, TICK_DT * w.zonePace);
-    w.terrain.collapseRadius = w.zone.radius;
+    w.setCollapse(w.zone.radius);
     w.lifeCap = snap.cap;
     w.over = snap.over;
     if (snap.s) snap.s.forEach((n, i) => w.scores.set(mapId(i - 1, this.slot), n));
@@ -307,13 +315,15 @@ export class NetClient {
       team.lives = Math.max(0, lives);
     });
     for (const pk of w.pickups) pk.active = false;
-    for (const [id, kind, x, y, z, falling] of snap.p) {
+    for (const [id, kind, x, y, z, falling, weapon, tier] of snap.p) {
       let pk = w.pickups.find((q) => q.id === id);
       if (!pk) {
         pk = { id, kind: 'health', active: false, pos: vec3(), prev: vec3(), falling: true };
         w.pickups.push(pk);
       }
-      pk.kind = kind ? 'damage' : 'health';
+      pk.kind = PICKUP_KINDS[kind] ?? 'health';
+      pk.weapon = weapon >= 0 && weapon < WEAPON_COUNT ? (weapon as WeaponId) : undefined;
+      pk.tier = tier ?? 0;
       pk.active = true;
       pk.falling = !!falling;
       vset(pk.pos, x, y, z);
@@ -366,6 +376,12 @@ export class NetClient {
     p.damageUntil = w.time + me[18];
     p.alive = inMatch;
     p.down = down;
+    if (me.length >= ME_ARMS + WEAPON_COUNT + 1) {
+      // The Arena: what you carry, as the server has it; then any change of weapon it has yet to hear of.
+      for (let i = 0; i < WEAPON_COUNT; i++) p.arms[i] = me[ME_ARMS + i];
+      p.weapon = me[ME_ARMS + WEAPON_COUNT] as WeaponId;
+      for (const c of this.pending) if (c.cmd.weapon >= 0 && c.cmd.weapon < WEAPON_COUNT && p.arms[c.cmd.weapon] >= 0) p.weapon = c.cmd.weapon as WeaponId;
+    }
 
     if (inMatch && !down) {
       this.watching = false;
@@ -504,6 +520,11 @@ export class NetClient {
       case 'fire':
       case 'impact':
         return [{ ...e, owner: m(e.owner) }];
+      case 'beam': {
+        // (Your own was drawn the moment you fired.)
+        const owner = m(e.owner);
+        return owner === PLAYER ? [] : [{ ...e, owner }];
+      }
       case 'hit': {
         const targetId = m(e.targetId);
         const attacker = m(e.attacker);
@@ -551,6 +572,7 @@ export class NetClient {
     switch (e.type) {
       case 'fire':
       case 'impact':
+      case 'beam':
         return e.owner === PLAYER;
       case 'projectileExpired':
         return this.bound.has(e.projId);

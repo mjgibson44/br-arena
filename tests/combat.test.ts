@@ -42,7 +42,8 @@ function run(world: World, cmd: UserCmd, ticks: number, each?: (i: number) => vo
 
 describe('weapons', () => {
   it('fires each weapon at its configured rate', () => {
-    for (const def of WEAPONS) {
+    // (The pit's two: the rest are the arena's, and fired another way.)
+    for (const def of WEAPONS.filter((d) => !d.hitscan)) {
       const w = new World(testMap());
       w.pulseHeatTime = Infinity; // (never mind the heat: this is about something else)
       const cmd = emptyCmd();

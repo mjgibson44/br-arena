@@ -10,6 +10,7 @@ import {
   NET_MODES,
   type NetMode,
   cleanGameName,
+  cleanStyle,
   cleanName,
   playerLabel,
 } from '../src/net/protocol';
@@ -64,6 +65,7 @@ export class Lobby {
     const name = cleanName(msg.name);
     const room = new Room(mode, this.terrainFor(mode), undefined, this.seed, this.clock);
     room.hosted = true;
+    room.style = cleanStyle(msg.style);
     room.fill = msg.bots !== false;
     // (Nobody called it anything: it is whoever made it's.)
     room.name = cleanGameName(msg.game) || cleanGameName(`${name || playerLabel(1)}'s game`);

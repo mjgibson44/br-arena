@@ -6,7 +6,7 @@
 // answers thirty times a second with where everybody is, which numbered
 // command of yours it has got to, and what has happened since it last said.
 
-import { type GameEvent, PLAYER, type UserCmd } from '../sim/types';
+import { type GameEvent, type GameStyle, PLAYER, type PickupKind, type UserCmd, WEAPON_COUNT } from '../sim/types';
 
 /** Where on the server the game is talked to. */
 export const NET_PATH = '/play';
@@ -43,6 +43,13 @@ export function cleanName(name: unknown, max = NAME_MAX): string {
 /** The games that can be played online. */
 export type NetMode = 'deathmatch' | 'royale' | 'teams' | 'duos';
 export const NET_MODES: readonly NetMode[] = ['deathmatch', 'royale', 'duos', 'teams'];
+/** The two kinds of ground a game can be played on: the Pit's dunes, or the Arena's blocks. */
+export const NET_STYLES: readonly GameStyle[] = ['pit', 'arena'];
+
+/** A style as said by somebody else, trusting nothing about it: the Pit unless it is plainly the Arena. */
+export function cleanStyle(style: unknown): GameStyle {
+  return style === 'arena' ? 'arena' : 'pit';
+}
 
 /** The longest a game's name may be. */
 export const GAME_NAME_MAX = 24;
@@ -60,6 +67,7 @@ export interface GameInfo {
   id: number;
   name: string;
   mode: NetMode;
+  style: GameStyle;
   /** Bots make up the numbers; and whether they are the hard ones. */
   bots: boolean;
   hard: boolean;
@@ -86,7 +94,7 @@ export type ClientMsg =
    * join until the last person leaves it. `bots` false: just the people, with no bots to make up the
    * numbers. `hard`: the bots are the hard ones.
    */
-  | { t: 'host'; game: string; mode: NetMode; bots?: boolean; hard?: boolean; name?: string }
+  | { t: 'host'; game: string; mode: NetMode; style?: GameStyle; bots?: boolean; hard?: boolean; name?: string }
   /** Join a game from the list, by its id. */
   | { t: 'join'; id: number; name?: string }
   /** Whoever runs a game, in its lobby: start the match now, with everyone who is here. */
@@ -120,7 +128,7 @@ export interface Snapshot {
   s?: number[];
   /** Everybody, by who they are on the server (the first is its player, then each target): see packBody. */
   e: number[][];
-  /** What is lying about to be picked up: [id, kind (0 health, 1 damage), x, y, z, falling]. */
+  /** What is lying about to be picked up: [id, kind (see PICKUP_KINDS), x, y, z, falling, weapon (-1 for none), tier]. */
   p: number[][];
   /** Each team's spare lives, or -1 for one that is out. */
   l: number[];
@@ -138,6 +146,7 @@ export type ServerMsg =
   | {
       t: 'wait';
       mode: NetMode;
+      style?: GameStyle;
       n: number;
       need: number;
       in?: number;
@@ -154,7 +163,7 @@ export type ServerMsg =
    * the people: where each is on the server, and which number player they are.
    * `fill`: bots make up the numbers (and `bots` is how many skiers there are). `game`: the name of a game from the list.
    */
-  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; game?: string; m?: number }
+  | { t: 'start'; mode: NetMode; style?: GameStyle; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; game?: string; m?: number }
   /**
    * The match is decided. In `in` seconds comes `next`: everybody back in the lobby, or the next match.
    * `host`: whether starting another sooner is yours to do; `by`, whose it is.
@@ -174,9 +183,13 @@ const B_BOOST = 2;
 const B_ATTACK = 4;
 const B_PULSE = 8;
 const B_BURST = 16;
+/** Arena: the weapon asked for, plus one (nothing: none asked for), in the three bits from here up. */
+const B_WEAPON_SHIFT = 5;
 
 export function packCmd(seq: number, c: UserCmd): number[] {
-  const bits = (c.ski ? B_SKI : 0) | (c.boost ? B_BOOST : 0) | (c.attack ? B_ATTACK : 0) | (c.pulse ? B_PULSE : 0) | (c.burst ? B_BURST : 0);
+  const want = c.weapon >= 0 && c.weapon < WEAPON_COUNT ? c.weapon + 1 : 0;
+  const bits =
+    (c.ski ? B_SKI : 0) | (c.boost ? B_BOOST : 0) | (c.attack ? B_ATTACK : 0) | (c.pulse ? B_PULSE : 0) | (c.burst ? B_BURST : 0) | (want << B_WEAPON_SHIFT);
   return [seq, c.forward, c.right, bits, c.yaw, c.pitch];
 }
 
@@ -192,6 +205,8 @@ export function unpackCmd(a: unknown, out: UserCmd): number {
   out.attack = (bits & B_ATTACK) !== 0;
   out.pulse = (bits & B_PULSE) !== 0;
   out.burst = (bits & B_BURST) !== 0;
+  const want = ((bits >> B_WEAPON_SHIFT) & 7) - 1;
+  out.weapon = want < WEAPON_COUNT ? want : -1;
   out.yaw = yaw;
   out.pitch = Math.max(-1.6, Math.min(1.6, pitch));
   return seq;
@@ -227,5 +242,8 @@ export const S_BOUNDS = 4;
 export const S_HOT = 8;
 export const S_IN = 16;
 export const S_DOWN = 32;
+
+/** What a pickup is, as a number on the wire: its place in this list. */
+export const PICKUP_KINDS: readonly PickupKind[] = ['health', 'damage', 'medkit', 'weapon'];
 
 export const r2 = (x: number): number => Math.round(x * 100) / 100;

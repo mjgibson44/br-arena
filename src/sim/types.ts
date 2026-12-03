@@ -3,8 +3,31 @@ import type { Vec3 } from './vec';
 // --- Weapons ---------------------------------------------------------------
 export const W_ROCKET = 0;
 export const W_ORB = 1;
-export const WEAPON_COUNT = 2;
-export type WeaponId = 0 | 1;
+/** Arena only: a beam that hits the instant it is fired, dead straight, as far as you can see. */
+export const W_RAIL = 2;
+/** Arena only: a spray of instant pellets, for close in. */
+export const W_SHOTGUN = 3;
+/** Arena only: a steady beam that hits the instant it is fired, out to a short range. */
+export const W_LASER = 4;
+export const WEAPON_COUNT = 5;
+export type WeaponId = 0 | 1 | 2 | 3 | 4;
+
+/**
+ * How good an arena weapon is: common, rare or epic. A better one does more
+ * damage. Everyone starts with a common repeater; -1 is not having one at all.
+ */
+export const TIER_COUNT = 3;
+export const TIER_DAMAGE: readonly number[] = [1, 1.2, 1.45];
+export const TIER_NAMES: readonly string[] = ['Common', 'Rare', 'Epic'];
+/** Each tier's colour, wherever it is shown: on the floor, in the weapon bar. */
+export const TIER_COLORS: readonly number[] = [0xdfe4ec, 0x4fa8ff, 0xc46bff];
+
+/**
+ * The two kinds of game. The Pit: one vast bowl of sand, skiing and
+ * boosting, two weapons always to hand. The Arena: a built level of walls,
+ * platforms and ramps, running and jumping, and weapons to be found.
+ */
+export type GameStyle = 'pit' | 'arena';
 
 /** In place of a target id: the player fired this shot, or did this damage. */
 export const PLAYER = -1;
@@ -15,8 +38,10 @@ export const NOBODY = -2;
 /**
  * health - raises maximum health by a hundred, and fills it
  * damage - double damage for a while
+ * medkit - (arena) health back, up to the maximum; it stands in its place, and comes back after a while
+ * weapon - (arena) a weapon, of some tier, to keep until shot down
  */
-export type PickupKind = 'health' | 'damage';
+export type PickupKind = 'health' | 'damage' | 'medkit' | 'weapon';
 
 // --- Modes -----------------------------------------------------------------
 /**
@@ -43,9 +68,9 @@ export interface UserCmd {
   forward: number;
   /** -1..1, positive is to the right. */
   right: number;
-  /** Space: slide over the ground with no friction. */
+  /** Space: slide over the ground with no friction. (In the arena: jump.) */
   ski: boolean;
-  /** Shift: fire the booster. */
+  /** Fire the booster (Space in the pit, Shift in the arena). */
   boost: boolean;
   /** Left button: fire the blast orb. */
   attack: boolean;
@@ -56,10 +81,25 @@ export interface UserCmd {
   /** View angles in radians. */
   yaw: number;
   pitch: number;
+  /** Arena: the weapon wanted in hand (a WeaponId), or -1 for whichever it is now. */
+  weapon: number;
 }
 
 export function emptyCmd(): UserCmd {
-  return { forward: 0, right: 0, ski: false, boost: false, attack: false, pulse: false, burst: false, yaw: 0, pitch: 0 };
+  return { forward: 0, right: 0, ski: false, boost: false, attack: false, pulse: false, burst: false, yaw: 0, pitch: 0, weapon: -1 };
+}
+
+/** What a player carries in the arena: the tier of each weapon they have (-1 for none), and which is in hand. */
+export interface Arms {
+  arms: number[];
+  weapon: WeaponId;
+}
+
+/** A fresh set: a common repeater, and nothing else. */
+export function startingArms(): number[] {
+  const a = new Array<number>(WEAPON_COUNT).fill(-1);
+  a[W_ORB] = 0;
+  return a;
 }
 
 // --- Player ----------------------------------------------------------------
@@ -85,8 +125,11 @@ export interface PlayerState {
   /** Something outside the movement code shoved this body since its last tick. */
   jolted: boolean;
 
-  /** Time until each weapon may fire again. Both are always to hand: one on each mouse button. */
-  refire: [number, number];
+  /** Time until each weapon may fire again. In the pit both are always to hand: one on each mouse button. */
+  refire: number[];
+  /** Arena: what they carry (see Arms), and which is in hand. */
+  arms: number[];
+  weapon: WeaponId;
 
   health: number;
   /**
@@ -149,6 +192,17 @@ export type GameEvent =
     }
   | { type: 'projectileExpired'; projId: number }
   | {
+      /**
+       * An instant shot (arena): from the muzzle to wherever each ray ended,
+       * as x, y, z after x, y, z (one ray, or a shotgun's every pellet).
+       */
+      type: 'beam';
+      weapon: WeaponId;
+      owner: number;
+      from: Vec3;
+      ends: number[];
+    }
+  | {
       type: 'hit';
       weapon: WeaponId;
       targetId: number;
@@ -198,8 +252,8 @@ export type GameEvent =
     }
   /** Things to pick up have started to fall from the sky: how many of each. */
   | { type: 'drop'; health: number; damage: number }
-  /** Somebody (PLAYER or a target id) reached one. */
-  | { type: 'pickup'; kind: PickupKind; who: number; pos: Vec3 }
+  /** Somebody (PLAYER or a target id) reached one. A weapon says which, and what tier. */
+  | { type: 'pickup'; kind: PickupKind; who: number; pos: Vec3; weapon?: WeaponId; tier?: number }
   /**
    * Teams: a whole team's shared health ran out. `team` and `by` are team
    * ids (`by` is -1 when nobody did it); the player's team is 0.

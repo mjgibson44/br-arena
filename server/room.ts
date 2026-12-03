@@ -12,6 +12,7 @@ import {
   type GameInfo,
   NET_PLAYERS,
   type NetMode,
+  PICKUP_KINDS,
   S_BOUNDS,
   S_DOWN,
   S_GROUND,
@@ -31,7 +32,7 @@ import { applyTuning, netMap } from '../src/net/setup';
 import { GLIDE_HOVER } from '../src/sim/constants';
 import type { GlideBody } from '../src/sim/glide';
 import type { Heightfield } from '../src/sim/terrain';
-import { type GameEvent, NOBODY, PLAYER, type UserCmd, emptyCmd, teamGame, teamSizeOf } from '../src/sim/types';
+import { type GameEvent, type GameStyle, NOBODY, PLAYER, type UserCmd, WEAPON_COUNT, emptyCmd, teamGame, teamSizeOf } from '../src/sim/types';
 import { vset } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 import { DEFAULT_TUNING } from '../src/ui/settings';
@@ -108,6 +109,8 @@ export class Room {
   hosted = false;
   /** What a game from the list is called. */
   name = '';
+  /** Played in the Pit, or in the Arena. */
+  style: GameStyle = 'pit';
 
   /** The game's name, for telling people as a match starts: only a game from the list has one. */
   private get gameName(): string | undefined {
@@ -279,6 +282,7 @@ export class Room {
       id,
       name: this.name,
       mode: this.mode,
+      style: this.style,
       bots: this.fill,
       hard: this.fill && this.hard,
       n: this.humans.length,
@@ -294,7 +298,7 @@ export class Room {
     const names = this.hosted ? this.humans.map((x) => x.name || playerLabel(x.num)) : undefined;
     for (const h of this.humans) {
       if (h.id !== NOBODY) continue;
-      const msg: ServerMsg = { t: 'wait', mode: this.mode, n, need: this.need };
+      const msg: ServerMsg = { t: 'wait', mode: this.mode, style: this.style, n, need: this.need };
       if (this.fill) msg.hard = this.hard;
       if (this.hosted) Object.assign(msg, { game: this.name, max: this.max, names, host: h === this.host });
       // (A match that is decided is as good as over: whoever runs the game may start the next.)
@@ -340,7 +344,7 @@ export class Room {
     if (id === NOBODY) return false;
     w.occupy(id);
     this.seat(h, id);
-    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who(), game: this.gameName, m: this.matchNo });
+    h.peer.send({ t: 'start', mode: this.mode, style: this.style, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who(), game: this.gameName, m: this.matchNo });
     // (Arriving after it is decided: how long is left of the end of it.)
     if (this.overAt >= 0) this.tellOver(h);
     for (const x of this.seated) if (x !== h) x.peer.send({ t: 'who', who: this.who() });
@@ -360,7 +364,7 @@ export class Room {
     const sides = teamGame(this.mode) ? Math.max(this.fill ? 1 : 2, Math.ceil(n / size)) : 0;
     const bots = this.fill ? DEFAULT_TUNING.royaleBots : this.dropIn ? this.max - 1 : sides ? sides * size - 1 : n - 1;
     const seed = this.seed();
-    const world = new World(netMap(this.mode, this.terrain, bots, this.fill), seed);
+    const world = new World(netMap(this.mode, this.terrain, bots, this.fill, this.style), seed);
     applyTuning(world, DEFAULT_TUNING);
     world.botsShoot = true;
     world.botHard = this.hard;
@@ -391,7 +395,7 @@ export class Room {
           const a = sides ? ((i % sides) / sides) * Math.PI * 2 + (Math.floor(i / sides) - (size - 1) / 2) * (16 / ALONE_RADIUS) : (i / n) * Math.PI * 2;
           const x = -Math.cos(a) * ALONE_RADIUS;
           const z = -Math.sin(a) * ALONE_RADIUS;
-          const y = world.terrain.height(x, z);
+          const y = world.floor(x, z, Infinity);
           if (h.id === PLAYER) {
             const p = world.player;
             vset(p.origin, x, y, z);
@@ -411,7 +415,7 @@ export class Room {
     this.overAt = -1;
     this.matchNo++;
     const who = this.who();
-    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who, game: this.gameName, m: this.matchNo });
+    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, style: this.style, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who, game: this.gameName, m: this.matchNo });
     this.announce();
   }
 
@@ -536,7 +540,7 @@ export class Room {
     }
     const pickups: number[][] = [];
     for (const pk of w.pickups) {
-      if (pk.active) pickups.push([pk.id, pk.kind === 'damage' ? 1 : 0, r2(pk.pos.x), r2(pk.pos.y), r2(pk.pos.z), pk.falling ? 1 : 0]);
+      if (pk.active) pickups.push([pk.id, PICKUP_KINDS.indexOf(pk.kind), r2(pk.pos.x), r2(pk.pos.y), r2(pk.pos.z), pk.falling ? 1 : 0, pk.weapon ?? -1, pk.tier ?? 0]);
     }
     const lives = w.teams.map((team) => (team.out ? -1 : team.lives));
     const scores = w.royale ? undefined : [w.scores.get(PLAYER) ?? 0, ...w.targets.map((t) => w.scores.get(t.id) ?? 0)];
@@ -567,14 +571,17 @@ export class Room {
     let b: GlideBody;
     let flags: number;
     let rest: number[];
+    let arms: { arms: number[]; weapon: number };
     if (h.id === PLAYER) {
       const p = w.player;
       b = p;
+      arms = p;
       flags = (p.overheated ? S_HOT : 0) | (p.alive ? S_IN : 0) | (p.down ? S_DOWN : 0);
       rest = [p.burstAt - time, p.heat, p.health, p.maxHealth, p.lives, p.respawnAt - time, p.damageUntil - time];
     } else {
       const t = w.targets[h.id];
       b = t.body!;
+      arms = t;
       flags = (t.overheated ? S_HOT : 0) | (t.out ? 0 : S_IN) | (!t.alive && !t.out ? S_DOWN : 0);
       rest = [t.burstAt - time, t.heat, t.health, t.maxHealth, t.lives, t.respawnAt - time, t.damageUntil - time];
     }
@@ -583,7 +590,9 @@ export class Room {
     const v = b.velocity;
     const n = b.groundNormal;
     // (JSON has no way to say "never": a time that far off is as good.)
-    return [o.x, o.y, o.z, v.x, v.y, v.z, flags, n.x, n.y, n.z, b.energy, b.energyDelay, ...rest.map((x) => (Number.isFinite(x) ? x : 1e9))];
+    // Then, for the Arena, what they carry and which is in hand.
+    const carry = w.arena ? [...arms.arms.slice(0, WEAPON_COUNT), arms.weapon] : [];
+    return [o.x, o.y, o.z, v.x, v.y, v.z, flags, n.x, n.y, n.z, b.energy, b.energyDelay, ...rest.map((x) => (Number.isFinite(x) ? x : 1e9)), ...carry];
   }
 }
 

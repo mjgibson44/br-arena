@@ -2,7 +2,8 @@
 
 import * as THREE from 'three';
 import { BURST_COOLDOWN, ENERGY_MAX, TEAM_MAX_LIVES } from '../sim/constants';
-import { NOBODY, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import { NOBODY, TIER_COLORS, TIER_NAMES, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import { WEAPON_KEYS } from '../input/input';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
@@ -132,6 +133,12 @@ export class Hud {
   private readonly burstBox: HTMLDivElement;
   private readonly heatBox: HTMLDivElement;
   private lastHeat = -1;
+  /** The Arena: a slot for each weapon, along the bottom, lit for those carried and picked out for the one in hand. */
+  private readonly arms: HTMLDivElement;
+  private readonly armSlots: HTMLDivElement[] = [];
+  private armsKey = '';
+  private readonly burstSlot: HTMLElement;
+  private readonly heatKey: HTMLElement;
   /** Teams: your two team mates' health, top left, each a slim bar under their name. No figures. */
   private readonly mateNames: HTMLSpanElement[] = [];
   private readonly mates: HTMLDivElement;
@@ -256,6 +263,16 @@ export class Hud {
     };
     [this.burstStatus, this.burstBox] = tile(ICON_BURST, 'SHIFT');
     [this.heatStatus, this.heatBox] = tile(ICON_PULSE, 'RMB');
+    this.burstSlot = this.burstBox.parentElement!;
+    this.heatKey = this.heatBox.parentElement!.querySelector('.tile-key')!;
+    this.arms = el('div', 'arms hidden');
+    WEAPON_KEYS.forEach((w, i) => {
+      const slot = el('div', 'arm');
+      slot.append(el('span', 'arm-key', String(i + 1)), el('span', 'arm-name', WEAPONS[w].short));
+      slot.style.setProperty('--weapon', cssColor(WEAPONS[w].color));
+      this.arms.append(slot);
+      this.armSlots.push(slot);
+    });
 
     this.fps = el('div', 'fps');
     this.vignette = el('div', 'vignette');
@@ -284,6 +301,7 @@ export class Hud {
       this.energyBox,
       this.healthBar,
       gauges,
+      this.arms,
       this.fps,
       this.feed,
       this.toastNode,
@@ -376,6 +394,11 @@ export class Hud {
     });
     this.pins.forEach((pin, i) => ((pin.firstChild as HTMLElement).textContent = mates[i] ?? ''));
     const royale = world.royale;
+    this.root.classList.toggle('arena', world.arena);
+    this.arms.classList.toggle('hidden', !world.arena);
+    this.burstSlot.classList.toggle('hidden', world.arena);
+    this.heatKey.textContent = world.arena ? 'HEAT' : 'RMB';
+    this.armsKey = '';
     this.royale.classList.toggle('hidden', !royale);
     this.lives.classList.toggle('hidden', !royale);
     this.aliveLabel.textContent = world.teams.length ? 'TEAMS' : 'ALIVE';
@@ -419,17 +442,24 @@ export class Hud {
     // How: the weapon, and a ledge if they went over the edge (pushed, or with nobody near).
     const how = el('span', 'kf-how');
     const weapon = k.weapon === W_ROCKET ? 'blast' : k.weapon === W_ORB ? 'pulse' : '';
+    // (The Arena's other weapons by name, in their colour.)
+    const other = !weapon && k.weapon >= 0 ? WEAPONS[k.weapon] : null;
     if (weapon) {
       const icon = el('span', `kf-icon ${weapon}`);
       icon.innerHTML = weapon === 'blast' ? ICON_BLAST : ICON_PULSE;
       how.append(icon);
+    } else if (other) {
+      const word = el('span', 'kf-icon word', other.short.toUpperCase());
+      word.style.color = cssColor(other.color);
+      how.append(word);
     }
-    if (k.fell || !weapon) {
+    if (k.fell || (!weapon && !other)) {
       const icon = el('span', 'kf-icon edge');
       icon.innerHTML = ICON_EDGE;
       how.append(icon);
     }
-    how.title = `${weapon === 'blast' ? 'Blast Orb' : weapon === 'pulse' ? 'Pulse Repeater' : ''}${weapon && k.fell ? ', ' : ''}${k.fell ? 'over the edge' : ''}`;
+    const named = k.weapon >= 0 ? WEAPONS[k.weapon].name : '';
+    how.title = `${named}${named && k.fell ? ', ' : ''}${k.fell ? 'over the edge' : ''}`;
     line.append(how, name(k.victim, k.victimColor, k.victimShape, 'victim'));
     if (k.self) line.append(el('span', 'kf-tag kf-self', 'SELF'));
     if (k.eliminated) line.append(el('span', 'kf-tag', 'OUT'));
@@ -627,6 +657,7 @@ export class Hud {
       this.heatBox.classList.toggle('ready', !p.overheated);
       this.heatStatus.textContent = p.overheated ? (p.heat * world.pulseCoolTime).toFixed(1) : '';
     }
+    if (world.arena) this.updateArms(world);
     const energy = Math.round(p.energy);
     if (energy !== this.lastEnergy) {
       this.lastEnergy = energy;
@@ -688,13 +719,26 @@ export class Hud {
         this.damageLayer.append(tag);
         this.tags.push(tag);
       }
-      used++;
       const gold = pk.kind === 'damage';
-      const text = gold ? '2x' : '+100';
+      let text = gold ? '2x' : '+100';
+      let color = '';
+      if (pk.kind === 'weapon' || pk.kind === 'medkit') {
+        // The Arena's: only those near enough to matter, or the screen would be thick with them.
+        if (camera.position.distanceTo(tmp.set(pk.pos.x, pk.pos.y, pk.pos.z)) > 60) continue;
+        tmp.set(pk.pos.x, pk.pos.y + 1.6, pk.pos.z).project(camera);
+        if (pk.kind === 'medkit') text = '+50';
+        else if (pk.weapon !== undefined) {
+          const tier = pk.tier ?? 0;
+          text = `${tier > 0 ? `${TIER_NAMES[tier]} ` : ''}${WEAPONS[pk.weapon].short}`;
+          color = cssColor(TIER_COLORS[tier]);
+        }
+      }
+      used++;
       if (tag.textContent !== text) {
         tag.textContent = text;
         tag.classList.toggle('gold', gold);
       }
+      tag.style.color = color;
       tag.style.opacity = '1';
       tag.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * height).toFixed(1)}px) translate(-50%, -100%)`;
     }
@@ -747,6 +791,22 @@ export class Hud {
       n.node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
       n.node.style.opacity = String(Math.min(1, n.life / 0.3));
     }
+  }
+
+  /** The Arena's weapon bar: which are carried, of what tier, and which is in hand. */
+  private updateArms(world: World): void {
+    const p = world.player;
+    const key = `${p.arms.join(',')}/${p.weapon}`;
+    if (key === this.armsKey) return;
+    this.armsKey = key;
+    WEAPON_KEYS.forEach((w, i) => {
+      const slot = this.armSlots[i];
+      const tier = p.arms[w];
+      slot.classList.toggle('none', tier < 0);
+      slot.classList.toggle('held', w === p.weapon);
+      slot.style.setProperty('--tier', cssColor(TIER_COLORS[Math.max(0, tier)]));
+      slot.title = tier < 0 ? WEAPONS[w].name : `${TIER_NAMES[tier]} ${WEAPONS[w].name}`;
+    });
   }
 
   // --- battle royale -------------------------------------------------------------------

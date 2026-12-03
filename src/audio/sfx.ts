@@ -1,7 +1,7 @@
 // All sound is synthesised with the Web Audio API: there are no audio files.
 // Each effect is a few oscillators and filtered noise bursts with envelopes.
 
-import { W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
+import { W_LASER, W_ORB, W_RAIL, W_ROCKET, W_SHOTGUN, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 
 type Ctx = AudioContext;
@@ -300,6 +300,20 @@ export class Sfx {
       this.tone(o, 'square', 760 * jitter, 180 * jitter, 0.09, 0.14);
       this.tone(o, 'sine', 380 * jitter, 110, 0.08, 0.26);
       this.burst(o, 'bandpass', 1900, 850, 0.04, 0.12, 1.2);
+    } else if (weapon === W_RAIL) {
+      // A charged crack, and a long falling whine.
+      this.burst(o, 'highpass', 4200, 1800, 0.08, 0.5);
+      this.tone(o, 'sawtooth', 1500 * jitter, 160, 0.55, 0.22);
+      this.tone(o, 'sine', 220, 55, 0.35, 0.5);
+    } else if (weapon === W_SHOTGUN) {
+      // A heavy, dry bark.
+      this.burst(o, 'lowpass', 2600, 240, 0.32, 1.1, 0.7);
+      this.tone(o, 'sine', 90 * jitter, 38, 0.22, 0.9);
+      this.burst(o, 'highpass', 2400, 1200, 0.05, 0.35);
+    } else if (weapon === W_LASER) {
+      // A buzz, short enough to run together while the trigger is held.
+      this.tone(o, 'sawtooth', 340 * jitter, 300, 0.05, 0.07);
+      this.tone(o, 'square', 1020 * jitter, 990, 0.04, 0.03);
     }
   }
 
