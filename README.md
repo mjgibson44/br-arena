@@ -6,7 +6,7 @@ There are three ways to play it: an open **deathmatch** arena to practise in, a 
 in which the ground itself falls away until one player is left, and a **team royale** and **duos**, the same in teams of three and of two.
 
 Every mode can be played in either of two styles: **The Pit**, the open dunes where speed comes from skiing
-downhill, or the **Arena**, built levels of blocks and ramps where speed comes from running, with five weapons to
+downhill, or the **Arena**, built levels of buildings, halls and bridges where speed comes from running, with five weapons to
 find (see [The Arena style](#the-arena-style)).
 
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
@@ -58,8 +58,7 @@ In the **Arena** style some of these change:
 
 | Input | Action |
 | --- | --- |
-| `Space` | Jump |
-| `Shift` | Boost (the same jetpack as the Pit's `Space`); there is no burst |
+| `Space`, `Shift` | Jetpack and burst, as in the Pit (there is no ski key: you run) |
 | Left click | Fire the weapon in hand |
 | Right click (hold) | Zoom in (the mouse turns the view less while zoomed) |
 | `1` – `5` | Repeater, Scatter Gun, Arc Beam, Blast Orb, Rail Lance (if you carry it) |
@@ -79,19 +78,24 @@ plain dusk sky, long shadows. The only bright things are lights, and everything 
 ## The Arena style
 
 Pick **Arena** under *Style* in Single player, or when creating a game online. Its maps are built of plain,
-flat-coloured blocks standing on the ground: walls, pillars, platforms, bridges and ramps, lit by the same low
-sun as the dunes and casting long shadows across a floor ruled with a faint grid.
+flat-coloured blocks: buildings of several floors (6 m each) with doorways, windows, a ramp up from each floor to
+the next and a roof to stand on, long halls to run through, bridges between buildings, pillars and walls, lit by
+the same low sun as the dunes and casting long shadows across a floor ruled with a faint grid. No two blocks
+overlap.
 
-- **Foundry** (deathmatch) is a walled, four-way symmetric yard 200 m across: towers at the corners, bunkers on
-  the sides, catwalks along the walls, bridges into the middle, and a platform over a sunken pit at its heart.
+- **Foundry** (deathmatch) is a walled, four-way symmetric yard 200 m across. A tower five floors high stands in
+  the middle; bridges run from its third floor to a three-floor hall in the middle of each side, and from each
+  hall's roof on to the four-floor buildings in the corners. Below them are courtyards and streets.
 - **Citadel** (solo royale, duos, team royale) is an open field 840 m across (half as big again for teams) with
-  a fort in the middle and dozens of structures scattered round it. The ground falls away from the outside in,
-  as in the Pit, and the blocks go down with it.
+  a fort in the middle (a keep six floors high, with a wing on each side reached by a bridge, and bastions
+  between) and dozens of towers, houses, halls, pairs of towers joined by bridges, covered passages, platforms
+  and walls round it, each on ground levelled for it. The ground falls away from the outside in, as in the Pit,
+  and each building goes down with it, all of a piece.
 
 **Movement.** Speed comes from running, not from slopes. Holding a direction gets you to a run (17 m/s) at once,
 and keeping going builds that up to 30 m/s over about three seconds; a hard turn costs some of it, and letting
-go stops you. `Space` jumps, steps and low ledges are walked up, and you can air-strafe as in the Pit. `Shift`
-is the Pit's booster: the same energy, the same lift.
+go stops you. Steps and low ledges are walked up, and you can air-strafe as in the Pit. The controls are the
+Pit's: `Space` is the jetpack (the same energy, the same lift) and `Shift` the burst.
 
 **Weapons.** Everyone starts with the Pulse Repeater. The rest are found lying about the map, and everything you
 pick up is yours until you are shot down (there is no ammunition). On going down you drop whatever was in your
@@ -101,9 +105,12 @@ hand, and start again with the repeater.
 | --- | --- | --- |
 | Pulse Repeater | Projectile | As in the Pit, overheats if held too long |
 | Blast Orb | Projectile, splash | As in the Pit |
-| Rail Lance | Instant (hitscan) | No arc, no travel time: 85 damage at any range, 1.4 s between shots |
-| Scatter Gun | Instant, 12 pellets | Close range: up to 108 damage point blank, little beyond 30 m |
-| Arc Beam | Instant, continuous | Twenty hits a second while held, out to 34 m and no further |
+| Rail Lance | Instant (hitscan) | No arc, no travel time: 66 damage (a Blast Orb's direct hit) at any range, 1.4 s between shots |
+| Scatter Gun | Instant, a blast of 11 balls | Close range: up to 66 damage point blank, little beyond 30 m |
+| Arc Beam | Instant, continuous | Twenty hits a second while held (100 damage a second, the repeater's), out to 34 m and no further |
+
+At Common tier (everything in a deathmatch) no weapon does more damage than the Pit's: the repeater and the
+blast orb are exactly as in the Pit, and the new ones are held to them.
 
 In the battle royales weapons come in three **tiers**, Common, Rare and Epic (grey, blue and purple), doing 1x,
 1.2x and 1.45x damage. A weapon spot holds a random weapon of a random tier, the better tiers rarer, and is not
@@ -382,7 +389,7 @@ src/
   sim/        The game simulation. No DOM, no three.js, no wall-clock time.
     terrain.ts     Heightfield: smooth sampling, normals, ray casts, the noise the dunes are made from
     glide.ts       Movement: skiing, boosting, the arena's edge and roof
-    arena.ts       The Arena style's movement: running, jumping and boosting among blocks
+    arena.ts       The Arena style's movement: running and boosting among blocks
     solids.ts      The Arena's blocks (boxes and ramps): sweeping a point or a player's box against them
     world.ts       Weapons, projectiles, damage, health, lives, bot fire control; advances everything one tick
     zone.ts        Battle royale: how fast the ground falls away
@@ -390,6 +397,7 @@ src/
     aim.ts         Leading a moving target
     maps/          duneSea.ts: the shape of the dunes and what is in them, for either mode;
                    arena.ts: the Arena's maps, Foundry and Citadel
+                   build.ts: what they are built from: walls with doors and windows, floors, buildings, bridges
   render/     three.js presentation: the ground mesh and its baked lighting, sky, shots, effects, and the
               controller that picks the resolution
   audio/      Synthesised sound effects and the wind / ski / booster layers

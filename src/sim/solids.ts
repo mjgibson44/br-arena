@@ -25,6 +25,12 @@ export interface BlockDef {
   ramp?: RampDir;
   /** Which of the map's colours it is drawn in. */
   tone?: number;
+  /**
+   * Battle royale: where on the ground its sinking is taken from (its own
+   * middle, if not given). Every block of one building has the same, so
+   * that it goes down all of a piece.
+   */
+  anchor?: [number, number];
 }
 
 /** What is swept: a box around the reference point, from `lo` to `hi` above it and `half` to each side. */
@@ -55,6 +61,8 @@ interface Block {
 
 /** Fraction of a move held back from a surface, so that nothing ever ends up touching it exactly. */
 const SKIN = 0.01;
+/** A box found this far into a block (or less) is held to its nearest face; any deeper, and it is let out whichever way it goes. */
+const STUCK_DEPTH = 1.3;
 /** The side of a cell of the grid blocks are filed under, metres. */
 const CELL = 24;
 
@@ -127,8 +135,8 @@ export class Solids {
         maxX: def.max[0],
         maxY: def.max[1],
         maxZ: def.max[2],
-        cx: (def.min[0] + def.max[0]) / 2,
-        cz: (def.min[2] + def.max[2]) / 2,
+        cx: def.anchor ? def.anchor[0] : (def.min[0] + def.max[0]) / 2,
+        cz: def.anchor ? def.anchor[1] : (def.min[2] + def.max[2]) / 2,
         sunk: 0,
       };
       this.blocks.push(b);
@@ -251,6 +259,10 @@ export class Solids {
       let hitPlane = -1;
       let outside = false;
       let starts = true;
+      // Started inside: the face nearest, and how far in.
+      let nearPlane = -1;
+      let nearDs = -Infinity;
+      let nearDe = 0;
       for (let k = 0; k < P.length; k += 4) {
         const nx = P[k];
         const ny = P[k + 1];
@@ -260,14 +272,21 @@ export class Solids {
         const ds = nx * sx + ny * sy + nz * sz - d;
         const de = nx * ex + ny * ey + nz * ez - d;
         if (ds > 0) starts = false;
+        else if (ds > nearDs) {
+          nearDs = ds;
+          nearDe = de;
+          nearPlane = k;
+        }
         if (ds > 0 && de >= 0) {
           outside = true;
           break;
         }
         if (ds <= 0 && de <= 0) continue;
         if (ds > de) {
-          // Going in through this plane.
-          const f = (ds - SKIN) / (ds - de);
+          // Going in through this plane. (Already within the skin of it, it
+          // stops at once: never let through, however slowly it is pushed.)
+          let f = (ds - SKIN) / (ds - de);
+          if (f < 0) f = 0;
           if (f > enter) {
             enter = f;
             hitPlane = k;
@@ -277,8 +296,26 @@ export class Solids {
           if (f < leave) leave = f;
         }
       }
-      if (outside || starts) continue;
-      if (enter < leave && enter > -1 && hitPlane >= 0) {
+      if (outside) continue;
+      if (starts) {
+        // Caught a little way into a block (it sank onto you, or you were
+        // put down against it): free to come out through the nearest face,
+        // or to slide along it, but not to go in any deeper.
+        if (nearPlane >= 0 && nearDs > -STUCK_DEPTH && nearDe < nearDs - 1e-9 && box) {
+          if (0 < best) {
+            best = 0;
+            if (tr) {
+              tr.startSolid = true;
+              tr.normal.x = P[nearPlane];
+              tr.normal.y = P[nearPlane + 1];
+              tr.normal.z = P[nearPlane + 2];
+            }
+            if (any) return 0;
+          }
+        }
+        continue;
+      }
+      if (enter < leave && hitPlane >= 0) {
         const f = enter < 0 ? 0 : enter;
         if (f < best) {
           best = f;
@@ -309,6 +346,29 @@ export class Solids {
       if (top <= y + 1e-6 && top > best) best = top;
     }
     return best;
+  }
+
+  /** Does a box standing on (x, y, z) overlap any block (by more than a hair)? */
+  overlaps(x: number, y: number, z: number, box: SweepBox): boolean {
+    const list = scratchList;
+    this.gather(x - box.half, z - box.half, x + box.half, z + box.half, list);
+    for (const i of list) {
+      const b = this.blocks[i];
+      const s = b.sunk;
+      if (b.maxX <= x - box.half || b.minX >= x + box.half || b.maxZ <= z - box.half || b.minZ >= z + box.half) continue;
+      if (b.maxY - s <= y + box.lo || b.minY - s >= y + box.hi) continue;
+      const P = b.planes;
+      let inside = true;
+      for (let k = 0; k < P.length && inside; k += 4) {
+        const nx = P[k];
+        const ny = P[k + 1];
+        const nz = P[k + 2];
+        const d = P[k + 3] - ny * s + Math.abs(nx) * box.half + Math.abs(nz) * box.half - (ny > 0 ? ny * box.lo : ny * box.hi);
+        if (nx * x + ny * y + nz * z - d > -0.02) inside = false;
+      }
+      if (inside) return true;
+    }
+    return false;
   }
 
   /** Is the point inside any block? */

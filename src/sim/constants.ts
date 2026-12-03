@@ -189,9 +189,7 @@ export interface ArenaTuning {
   grip: number;
   /** Faster than top speed on the ground (thrown, or landing at speed): slowed by this much (m/s^2). */
   overDecay: number;
-  /** Upward speed of a jump. */
-  jumpSpeed: number;
-  /** A ledge this high can be walked up without jumping. */
+  /** A ledge this high can be walked up without the booster. */
   stepUp: number;
   /** Running off a dip or down a ramp, the ground keeps hold of you this far down. */
   snapDown: number;
@@ -204,7 +202,6 @@ export const TUNING_ARENA: ArenaTuning = {
   buildAccel: 4.5,
   grip: 9,
   overDecay: 9,
-  jumpSpeed: 11,
   stepUp: 0.9,
   snapDown: 0.7,
 };

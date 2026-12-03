@@ -485,7 +485,7 @@ export function updateTarget(t: Target, ctx: TargetCtx): void {
 const RUNNER_LOOK = 6;
 
 /**
- * An arena bot: run for its goal, jump and boost over whatever is in the
+ * An arena bot: run for its goal, boost over whatever is in the
  * way, and weave a little while it is fighting. Crude, but it gets about.
  */
 function updateRunner(t: Target, ctx: TargetCtx): void {
@@ -526,7 +526,7 @@ function updateRunner(t: Target, ctx: TargetCtx): void {
   const ahead = s.blocked(o.x, o.y + 1, o.z, kx, o.y + 1, kz);
   const climb = floorHeight(glide, t.seek ? t.seekX : t.wander.x, t.seek ? t.seekZ : t.wander.z) - o.y > 3 && gd < 30;
   const falling = glide.terrain.sunk(o.x, o.z) > 0;
-  input.ski = (ahead || climb) && b.onGround;
+  input.ski = false;
   if (falling || ahead || climb || (!b.onGround && input.boost && v.y < 6)) {
     input.boost = b.energy > (input.boost ? 4 : 30);
   } else {

@@ -25,7 +25,7 @@ export const TIER_COLORS: readonly number[] = [0xdfe4ec, 0x4fa8ff, 0xc46bff];
 /**
  * The two kinds of game. The Pit: one vast bowl of sand, skiing and
  * boosting, two weapons always to hand. The Arena: a built level of walls,
- * platforms and ramps, running and jumping, and weapons to be found.
+ * floors, halls and towers, running and jetting, and weapons to be found.
  */
 export type GameStyle = 'pit' | 'arena';
 
@@ -68,9 +68,9 @@ export interface UserCmd {
   forward: number;
   /** -1..1, positive is to the right. */
   right: number;
-  /** Space: slide over the ground with no friction. (In the arena: jump.) */
+  /** Slide over the ground with no friction (always held in the pit; nothing in the arena). */
   ski: boolean;
-  /** Fire the booster (Space in the pit, Shift in the arena). */
+  /** Fire the booster (Space). */
   boost: boolean;
   /** Left button: fire the blast orb. */
   attack: boolean;

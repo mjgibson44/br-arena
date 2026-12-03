@@ -48,7 +48,7 @@ const STYLES: GameStyle[] = ['pit', 'arena'];
 const STYLE_NAMES: Record<GameStyle, string> = { pit: 'The Pit', arena: 'Arena' };
 const STYLE_HINTS: Record<GameStyle, string> = {
   pit: 'Open dunes: ski downhill for speed, boost up the next rise. Blast and repeater, one on each button.',
-  arena: 'Built levels of blocks and ramps: run and jump, find weapons. Space jumps, Shift boosts, right click zooms.',
+  arena: 'Built levels of floors, halls and towers: run to build speed, find weapons. Space jetpack, Shift boost, right click zooms.',
 };
 
 const BOTS: [name: string, on: boolean, hard: boolean][] = [

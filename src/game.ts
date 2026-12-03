@@ -126,9 +126,22 @@ const TIER_RGB = TIER_COLORS.map(rgbOf);
 /** How each of the Arena's instant weapons is drawn: half its width in metres, and how long it takes to fade. */
 const BEAM_LOOK: Record<number, { width: number; life: number }> = {
   [W_RAIL]: { width: 0.22, life: 0.75 },
-  [W_SHOTGUN]: { width: 0.07, life: 0.2 },
   [W_LASER]: { width: 0.1, life: 0.07 },
 };
+/** The scatter gun is drawn as a blast of balls of light, flying out this fast to where each pellet stopped. */
+const PELLET_SPEED = 170;
+interface Pellet {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  /** How far it goes, and how far it has got. */
+  len: number;
+  at: number;
+  color: readonly [number, number, number];
+}
 const EXHAUST: readonly [number, number, number] = [0.55, 0.88, 1.0];
 
 export class Game {
@@ -170,6 +183,7 @@ export class Game {
   private readonly arenaBeacons = new Map<Heightfield, THREE.Group>();
   private blocks: BlockMesh | null = null;
   private beams!: BeamViews;
+  private pellets: Pellet[] = [];
   /** How far zoomed in the view is: 1 for not at all, ZOOM for all the way. */
   private zoom = 1;
   /** Play was asked for by way of "New match": start over rather than carry on. */
@@ -572,6 +586,7 @@ export class Game {
     this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, this.effects.solid, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
     this.projectiles.clear();
     this.beams.clear();
+    this.pellets.length = 0;
     this.applyTuning();
     this.hud.newMatch(
       this.world,
@@ -591,8 +606,8 @@ export class Game {
     } else if (arena) {
       this.hud.toast(
         royale
-          ? `Arena  ·  ${map.name}  ·  weapons lie about, the rarer ones stronger  ·  the ground falls away from the outside in  ·  Space jump, Shift boost, 1-5 or the wheel to change weapons`
-          : `Arena  ·  ${map.name}  ·  run to build up speed  ·  Space jump, Shift boost, right click zoom, 1-5 or the wheel to change weapons`,
+          ? `Arena  ·  ${map.name}  ·  weapons lie about, the rarer ones stronger  ·  the ground falls away from the outside in  ·  Space jetpack, Shift boost, 1-5 or the wheel to change weapons`
+          : `Arena  ·  ${map.name}  ·  run to build up speed  ·  Space jetpack, Shift boost, right click zoom, 1-5 or the wheel to change weapons`,
         8,
       );
     } else if (royale) {
@@ -1190,6 +1205,11 @@ export class Game {
       const x = ends[i];
       const y = ends[i + 1];
       const z = ends[i + 2];
+      if (e.weapon === W_SHOTGUN) {
+        const len = Math.hypot(x - sx, y - sy, z - sz);
+        if (len > 0.01 && this.pellets.length < 400) this.pellets.push({ x: sx, y: sy, z: sz, dx: (x - sx) / len, dy: (y - sy) / len, dz: (z - sz) / len, len, at: 0, color });
+        continue;
+      }
       this.beams.add(sx, sy, sz, x, y, z, color, look.width, look.life);
       fx.additive.spawn({ x, y, z, life: e.weapon === W_RAIL ? 0.35 : 0.12, size0: e.weapon === W_RAIL ? 1.6 : 0.6, size1: 0.1, color0: [color[0], color[1], color[2], 1] });
     }
@@ -1197,6 +1217,27 @@ export class Game {
       fx.addLight(sx, sy, sz, color[0], color[1], color[2], e.weapon === W_LASER ? 3 : 6, e.weapon === W_RAIL ? 0.15 : 0.06);
       if (e.weapon === W_RAIL) fx.addLight(ends[0], ends[1], ends[2], color[0] * 1.5, color[1] * 1.5, color[2] * 1.5, 7, 0.3);
     }
+  }
+
+  /** The scatter gun's balls of light, on their way: drawn where they have got to, and a spark where each one stops. */
+  private updatePellets(dt: number): void {
+    const glows = this.effects.additive;
+    let n = 0;
+    for (const p of this.pellets) {
+      p.at += PELLET_SPEED * dt;
+      const c = p.color;
+      if (p.at >= p.len) {
+        glows.spawn({ x: p.x + p.dx * p.len, y: p.y + p.dy * p.len, z: p.z + p.dz * p.len, life: 0.14, size0: 0.7, size1: 0.1, color0: [c[0], c[1], c[2], 1] });
+        continue;
+      }
+      const x = p.x + p.dx * p.at;
+      const y = p.y + p.dy * p.at;
+      const z = p.z + p.dz * p.at;
+      glows.disc(x, y, z, 0.32, c[0], c[1], c[2], 1);
+      glows.sprite(x, y, z, 1.1, c[0], c[1], c[2], 0.55);
+      this.pellets[n++] = p;
+    }
+    this.pellets.length = n;
   }
 
   /**
@@ -1364,6 +1405,7 @@ export class Game {
     }
     this.projectiles.update(alpha, fxDt, cam.position);
     this.beams.update(fxDt);
+    this.updatePellets(fxDt);
     this.effects.update(fxDt, cam.position);
     if (this.state === 'playing') {
       this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);

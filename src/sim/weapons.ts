@@ -122,11 +122,12 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
   {
     // Arena: a lance of light that is there the moment you fire, dead
     // straight, as far as you can see. Slow to fire again: every shot counts.
+    // (A hit is worth what a blast orb's direct hit is, at its best.)
     id: W_RAIL,
     name: 'Rail Lance',
     refire: 1.4,
     speed: 0,
-    damage: 85,
+    damage: 66,
     splashDamage: 0,
     splashRadius: 0,
     splashMin: 0,
@@ -145,13 +146,13 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     short: 'Rail',
   },
   {
-    // Arena: a spray of pellets that land at once. Murderous up close, a
-    // scratch across a room.
+    // Arena: a blast of pellets that land at once. All of them, up close,
+    // are a blast orb's direct hit; across a room, a scratch.
     id: W_SHOTGUN,
     name: 'Scatter Gun',
     refire: 0.95,
     speed: 0,
-    damage: 9,
+    damage: 6,
     splashDamage: 0,
     splashRadius: 0,
     splashMin: 0,
@@ -165,18 +166,19 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     color: 0xffe066,
     hitscan: true,
     reach: 80,
-    pellets: 12,
+    pellets: 11,
     spread: 0.14,
     short: 'Scatter',
   },
   {
     // Arena: a steady beam, like a lightning gun: hold it on them. It
-    // reaches only so far, and not a metre further.
+    // reaches only so far, and not a metre further. (Held on, it does what
+    // the repeater does when every orb hits, and no more.)
     id: W_LASER,
     name: 'Arc Beam',
     refire: 0.05,
     speed: 0,
-    damage: 6,
+    damage: 5,
     splashDamage: 0,
     splashRadius: 0,
     splashMin: 0,

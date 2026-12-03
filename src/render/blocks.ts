@@ -119,8 +119,8 @@ export class BlockFaces {
   /** Add a block, in this colour. */
   block(d: BlockDef, rgb: RGB): void {
     this.rgb = rgb;
-    this.cx = (d.min[0] + d.max[0]) / 2;
-    this.cz = (d.min[2] + d.max[2]) / 2;
+    this.cx = d.anchor ? d.anchor[0] : (d.min[0] + d.max[0]) / 2;
+    this.cz = d.anchor ? d.anchor[1] : (d.min[2] + d.max[2]) / 2;
     if (d.ramp) this.ramp(d);
     else this.box(d);
   }

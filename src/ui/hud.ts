@@ -396,7 +396,7 @@ export class Hud {
     const royale = world.royale;
     this.root.classList.toggle('arena', world.arena);
     this.arms.classList.toggle('hidden', !world.arena);
-    this.burstSlot.classList.toggle('hidden', world.arena);
+    this.burstSlot.classList.remove('hidden');
     this.heatKey.textContent = world.arena ? 'HEAT' : 'RMB';
     this.armsKey = '';
     this.royale.classList.toggle('hidden', !royale);

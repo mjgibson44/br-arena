@@ -528,7 +528,7 @@ describe('an online match in the Arena', () => {
     expect(out.weapon).toBe(-1);
   });
 
-  it('builds the same Arena at both ends, and keeps your own running and jumping ahead of the news', () => {
+  it('builds the same Arena at both ends, and keeps your own running and jetting ahead of the news', () => {
     const table = arena();
     const [a, b] = table.seats;
     const w = table.room.world!;
@@ -541,15 +541,15 @@ describe('an online match in the Arena', () => {
     let n = 0;
     const drive = (): void => {
       n++;
-      // Run about the place, jumping now and then, boosting in spells.
+      // Run about the place, bursting now and then, boosting in spells.
       a.cmd.forward = 1;
       a.cmd.yaw = Math.sin(n / 260) * 2;
-      a.cmd.ski = n % 300 < 10;
+      a.cmd.burst = n % 300 < 10;
       a.cmd.boost = n % 700 < 90;
       b.cmd.forward = 1;
       b.cmd.right = n % 500 < 250 ? 1 : -1;
       b.cmd.yaw = 1 + n / 400;
-      b.cmd.ski = n % 410 < 8;
+      b.cmd.boost = n % 410 < 40;
     };
     table.run(1, drive);
     for (const s of table.seats) s.net.worstError = 0;

@@ -36,9 +36,9 @@ export class Input {
   /** Keys that aren't gameplay state. */
   onAction?: (action: 'pause' | 'respawn' | 'restart') => void;
   /**
-   * The Arena: Space jumps and Shift boosts, left click fires the weapon in hand, the right button
-   * zooms, and the number keys, the wheel and Q change weapons. (The Pit: Space boosts, Shift bursts,
-   * and each button is a weapon.)
+   * The Arena: Space boosts and Shift bursts, as in the Pit; left click fires the weapon in hand, the
+   * right button zooms, and the number keys, the wheel and Q change weapons. (In the Pit each button
+   * is a weapon.)
    */
   arena = false;
   /** The right button is held, in the Arena: the view is zoomed in. */
@@ -184,9 +184,10 @@ export class Input {
     const shift = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     cmd.weapon = -1;
     if (this.arena) {
-      cmd.ski = this.down.has('Space');
-      cmd.boost = shift;
-      cmd.burst = false;
+      // As in the pit: Space is the booster and Shift the burst. There is no ski key: you run.
+      cmd.ski = false;
+      cmd.boost = this.down.has('Space');
+      cmd.burst = shift;
       cmd.pulse = false;
       if (carry) cmd.weapon = this.chooseWeapon(carry);
     } else {

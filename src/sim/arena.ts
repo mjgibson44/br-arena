@@ -1,5 +1,6 @@
-// Arena movement: running and jumping over floors, ramps and the tops of
-// blocks, with the booster for getting up onto things.
+// Arena movement: running over floors, ramps and the tops of blocks, with
+// the booster (Space, as in the pit) for getting up onto things, and the
+// burst (Shift, as in the pit) for a shove.
 //
 // It is the movement of a built level rather than a bowl of sand. There is
 // no skiing: your own legs are what get you going, up to a brisk run almost
@@ -76,7 +77,7 @@ function clip(v: Vec3, nx: number, ny: number, nz: number): number {
   return vn;
 }
 
-/** Advance one body by one tick of arena movement. `cmd.ski` is the jump key. */
+/** Advance one body by one tick of arena movement. (`cmd.ski` means nothing here.) */
 export function arenaMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideEnv): void {
   const T = env.tuning;
   const A = env.arena!;
@@ -157,15 +158,8 @@ export function arenaMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
     lift *= headroom >= 1 ? 1 : headroom > 0 ? headroom : 0;
   }
 
-  // --- the jump ---
-  let jumped = false;
-  if (wasGround && cmd.ski && !thrown) {
-    if (v.y < 0) v.y = 0;
-    v.y += A.jumpSpeed;
-    jumped = true;
-  }
   const lifting = lift > T.gravity;
-  const grounded = wasGround && !jumped && !thrown && !lifting;
+  const grounded = wasGround && !thrown && !lifting;
 
   if (grounded) {
     // Keep to the ground: whatever was going into it or away from it goes.
@@ -345,7 +339,7 @@ export function arenaMove(b: GlideBody, cmd: GlideInput, dt: number, env: GlideE
     // Feel for a floor just underfoot: a little way when landing or standing,
     // further when running along it, so that it keeps hold over a dip or
     // down a ramp. Nothing, when on the way up.
-    const rising = v.y > 0.5 && (jumped || lifting || thrown || !wasGround);
+    const rising = v.y > 0.5 && (lifting || thrown || !wasGround);
     const reach = rising ? 0 : wasGround && v.y < LEAVING ? A.snapDown : 0.05;
     if (reach > 0) {
       let best = -Infinity;
@@ -424,9 +418,31 @@ function stepUp(env: GlideEnv, o: Vec3, v: Vec3, left: number, step: number): bo
   return true;
 }
 
-/** Put a body down on whatever is under (x, z), at rest: the ground, or the top of a block. */
+/**
+ * Put a body down on whatever is under (x, z), at rest: the ground, or the
+ * top of a block. If there is no room to stand there (it would be up
+ * against a wall, or half in one), the nearest place close by that there is.
+ */
 export function placeOnFloor(b: GlideBody, env: GlideEnv, x: number, z: number, y = Infinity): void {
-  const h = floorHeight(env, x, z, y);
+  let h = floorHeight(env, x, z, y);
+  const solids = env.solids;
+  if (solids && solids.overlaps(x, h + 0.05, z, PLAYER_BOX)) {
+    search: for (let r = 1.5; r <= 15; r += 1.5) {
+      const n = Math.max(8, Math.round(r * 3));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const tx = x + Math.cos(a) * r;
+        const tz = z + Math.sin(a) * r;
+        const th = floorHeight(env, tx, tz, y);
+        if (Math.abs(th - h) < 1.5 && !solids.overlaps(tx, th + 0.05, tz, PLAYER_BOX)) {
+          x = tx;
+          z = tz;
+          h = th;
+          break search;
+        }
+      }
+    }
+  }
   b.origin.x = x;
   b.origin.y = h;
   b.origin.z = z;
