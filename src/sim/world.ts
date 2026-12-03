@@ -294,9 +294,10 @@ export class World {
   private readonly teamOf = new Map<number, Team>();
   /** When the player last appeared at a spawn point. */
   private playerSpawnTime = 0;
-  /** Who last hurt the player (other than themselves), and when. */
+  /** Who last hurt the player (other than themselves), when, and with what. */
   private playerHitBy = NOBODY;
   private playerHitTime = -100;
+  private playerHitWeapon: WeaponId = W_ROCKET;
   /** Filled in by mark(): whether the one just looked up is on the ground, and when they appeared. */
   private markGrounded = false;
   private markSpawnTime = 0;
@@ -1288,7 +1289,7 @@ export class World {
     }
     const killed = t.health <= 0;
     this.events.push({ type: 'hit', weapon, targetId: t.id, attacker, damage: dmg, pos: vclone(at), killed, splash });
-    if (killed) this.downTarget(t, attacker, false);
+    if (killed) this.downTarget(t, attacker, false, weapon);
     return true;
   }
 
@@ -1363,7 +1364,7 @@ export class World {
     if (t.maxHealth > t.def.health) t.maxHealth = Math.max(t.def.health, t.maxHealth - dmg * MAX_HEALTH_LOSS);
     const killed = t.health <= 0;
     this.events.push({ type: 'hit', weapon, targetId: t.id, attacker: t.id, damage: dmg, pos: vclone(t.pos), killed, splash: true });
-    if (killed) this.downTarget(t, t.id, false);
+    if (killed) this.downTarget(t, t.id, false, weapon);
   }
 
   private knockPlayer(pushDir: Vec3, points: number): void {
@@ -1386,10 +1387,11 @@ export class World {
     if (attacker !== PLAYER) {
       this.playerHitBy = attacker;
       this.playerHitTime = this.time;
+      this.playerHitWeapon = weapon;
       this.reward(attacker, dmg);
     }
     this.events.push({ type: 'playerDamage', damage: dmg, attacker, weapon, from: vclone(from) });
-    if (p.health <= 0) this.downPlayer(attacker, false);
+    if (p.health <= 0) this.downPlayer(attacker, false, weapon);
   }
 
   // --- deaths, lives and the edge of the world -----------------------------------
@@ -1411,8 +1413,8 @@ export class World {
     }
   }
 
-  /** A target has been shot down, or (battle royale) has gone over the edge. */
-  private downTarget(t: Target, killer: number, fell: boolean): void {
+  /** A target has been shot down, or (battle royale) has gone over the edge. `weapon` is what did it, or -1 for nothing. */
+  private downTarget(t: Target, killer: number, fell: boolean, weapon: WeaponId | -1): void {
     t.alive = false;
     t.health = 0;
     if (killer === PLAYER) this.stats[t.lastHitWeapon].kills++;
@@ -1421,7 +1423,7 @@ export class World {
     if (!this.royale || !t.body) {
       t.respawnAt = this.time + (t.human ? RESPAWN_DELAY : TARGET_RESPAWN_DELAY);
       // (A person going down in a deathmatch is news to them, and to whoever did it.)
-      if (t.human) this.events.push({ type: 'kill', killer, victim: t.id, fell, eliminated: false });
+      if (t.human) this.events.push({ type: 'kill', killer, victim: t.id, fell, weapon, eliminated: false });
       return;
     }
     if (killer !== t.id) this.awardLife(killer);
@@ -1436,7 +1438,7 @@ export class World {
       t.out = true;
       t.respawnAt = Infinity;
     }
-    this.events.push({ type: 'kill', killer, victim: t.id, fell, eliminated: t.out });
+    this.events.push({ type: 'kill', killer, victim: t.id, fell, weapon, eliminated: t.out });
     if (t.out) {
       if (t.human && !this.teams.length) this.events.push({ type: 'humanOver', id: t.id, won: false, place: this.standing + 1, of: this.players });
       this.memberOut(t.id, killer);
@@ -1444,8 +1446,8 @@ export class World {
     }
   }
 
-  /** The player has been shot down, or has gone over the edge. */
-  private downPlayer(killer: number, fell: boolean): void {
+  /** The player has been shot down, or has gone over the edge. `weapon` is what did it, or -1 for nothing. */
+  private downPlayer(killer: number, fell: boolean, weapon: WeaponId | -1): void {
     const p = this.player;
     this.deaths++;
     vset(p.velocity, 0, 0, 0);
@@ -1460,7 +1462,7 @@ export class World {
       p.health = 0;
       p.respawnAt = this.time + RESPAWN_DELAY;
       // (Shot down by another person: that is news to them, too.)
-      if (killer >= 0 && this.targets[killer].human) this.events.push({ type: 'kill', killer, victim: PLAYER, fell, eliminated: false });
+      if (killer >= 0 && this.targets[killer].human) this.events.push({ type: 'kill', killer, victim: PLAYER, fell, weapon, eliminated: false });
       this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated: false });
       return;
     }
@@ -1468,7 +1470,7 @@ export class World {
     const team = this.teamOf.get(PLAYER);
     if (team) p.lives = team.lives;
     const eliminated = p.lives <= 0 || this.zone.radius <= LAST_GROUND;
-    this.events.push({ type: 'kill', killer, victim: PLAYER, fell, eliminated });
+    this.events.push({ type: 'kill', killer, victim: PLAYER, fell, weapon, eliminated });
     this.events.push({ type: 'playerDeath', attacker: killer, fell, eliminated });
     if (!eliminated) {
       p.lives--;
@@ -1593,7 +1595,7 @@ export class World {
       // Nothing left to come back to: the life in hand is no use now.
       this.player.down = false;
       this.player.lives = 0;
-      this.downPlayer(NOBODY, true);
+      this.downPlayer(NOBODY, true, -1);
     } else {
       this.safeSpot(PLAYER);
       this.placePlayer(spot.x, spot.z, Math.atan2(spot.x, spot.z));
@@ -1759,12 +1761,15 @@ export class World {
     const p = this.player;
     const time = this.time;
     if (this.playerUp && this.fallen(p.origin)) {
-      this.downPlayer(time - this.playerHitTime < FALL_CREDIT_TIME ? this.playerHitBy : NOBODY, true);
+      // Knocked over by someone not long since: theirs, and so is the weapon that did it.
+      const pushed = time - this.playerHitTime < FALL_CREDIT_TIME;
+      this.downPlayer(pushed ? this.playerHitBy : NOBODY, true, pushed ? this.playerHitWeapon : -1);
     }
     for (const t of this.targets) {
       const b = t.body;
       if (b && t.alive && this.fallen(b.origin)) {
-        this.downTarget(t, time - t.lastHitTime < FALL_CREDIT_TIME ? t.lastHitBy : NOBODY, true);
+        const pushed = time - t.lastHitTime < FALL_CREDIT_TIME;
+        this.downTarget(t, pushed ? t.lastHitBy : NOBODY, true, pushed ? t.lastHitWeapon : -1);
       }
     }
   }

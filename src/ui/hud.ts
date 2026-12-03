@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { BURST_COOLDOWN, ENERGY_MAX, TEAM_MAX_LIVES } from '../sim/constants';
-import { NOBODY, type WeaponId } from '../sim/types';
+import { NOBODY, W_ORB, W_ROCKET, type WeaponId } from '../sim/types';
 import type { Vec3 } from '../sim/vec';
 import { WEAPONS } from '../sim/weapons';
 import type { World } from '../sim/world';
@@ -51,6 +51,59 @@ const NAME_NEAR = 3;
 const ICON_HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5l-1.3-1.2C5.6 14.7 3 12.3 3 9.2 3 6.8 4.9 5 7.2 5c1.4 0 2.7.6 3.6 1.7L12 8l1.2-1.3C14.1 5.6 15.4 5 16.8 5 19.1 5 21 6.8 21 9.2c0 3.1-2.6 5.5-7.7 10.1L12 20.5z" fill="currentColor"/></svg>';
 const ICON_PULSE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><circle cx="19.5" cy="12" r="3.4" fill="currentColor"/></svg>';
 const ICON_BURST = '<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13.5h5.5L9.5 22 19 10h-6l.5-8z" fill="currentColor"/></svg>';
+/** For the kill feed: a blast orb going off; a ledge with a long way down beside it. */
+const ICON_BLAST =
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><path d="M12 2.2v3.4M12 18.4v3.4M2.2 12h3.4M18.4 12h3.4M5.1 5.1l2.4 2.4M16.5 16.5l2.4 2.4M5.1 18.9l2.4-2.4M16.5 7.5l2.4-2.4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>';
+const ICON_EDGE =
+  '<svg viewBox="0 0 24 24"><path d="M2 8.5h8.5V22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M17 3.5v12m-4.2-4.2L17 15.5l4.2-4.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/**
+ * A small glyph of the shape somebody is drawn as (an index into SHAPES), or
+ * a circle for those with none: you and your own side.
+ */
+function shapeGlyph(shape: number | undefined): string {
+  if (shape === undefined || shape < 0) return '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="currentColor"/></svg>';
+  // triangle, square, diamond, pentagon, hexagon, octagon: as particles.ts numbers them.
+  const sides = [3, 4, 4, 5, 6, 8][shape] ?? 6;
+  // A corner points straight up, except on the square, which sits flat.
+  const turn = shape === 1 ? Math.PI / 4 : 0;
+  const r = sides === 3 ? 8.6 : 8;
+  const cy = sides === 3 ? 11.4 : 10;
+  const pts: string[] = [];
+  for (let i = 0; i < sides; i++) {
+    const a = turn + (i / sides) * Math.PI * 2;
+    pts.push(`${(10 + Math.sin(a) * r).toFixed(2)},${(cy - Math.cos(a) * r).toFixed(2)}`);
+  }
+  return `<svg viewBox="0 0 20 20"><polygon points="${pts.join(' ')}" fill="currentColor"/></svg>`;
+}
+
+/** One line of the kill feed: who got whom, and with what. */
+export interface FeedKill {
+  /** Who did it; null when nobody did, or they did it to themselves. */
+  killer: string | null;
+  victim: string;
+  /** Each one's own colour (display rgb, 0..1) and shape (see shapeGlyph). */
+  killerColor: readonly [number, number, number];
+  victimColor: readonly [number, number, number];
+  killerShape?: number;
+  victimShape?: number;
+  /** What did it: a weapon, or -1 for nothing at all. */
+  weapon: WeaponId | -1;
+  /** Over the edge, rather than shot down. */
+  fell: boolean;
+  /** Their own blast. */
+  self: boolean;
+  /** That was their last life. */
+  eliminated: boolean;
+  /** 'you' did it, or it was done to you ('me'). */
+  tone: '' | 'you' | 'me';
+}
+
+/** A colour that glows as a name over the dark plate: their own, lifted towards white. */
+function nameColor(c: readonly [number, number, number]): string {
+  const lift = (v: number): number => Math.round((0.3 + 0.7 * Math.min(1, v)) * 255);
+  return `rgb(${lift(c[0])}, ${lift(c[1])}, ${lift(c[2])})`;
+}
 
 /** How a match went, for the screen at the end of it: the headline numbers, and a table by weapon. */
 export interface MatchStats {
@@ -346,7 +399,44 @@ export class Hud {
 
   /** Add a line to the list of who got whom. `tone` picks it out: 'you' did it, or it was done to 'me'. */
   feedLine(text: string, tone: '' | 'you' | 'me' | 'out' = ''): void {
-    const line = el('div', `feed-line ${tone}`.trim(), text);
+    const line = el('div', `kf kf-text ${tone}`.trim());
+    line.append(el('span', 'kf-words', text));
+    this.pushFeed(line);
+  }
+
+  /** Add a kill to the feed: killer, what did it, victim, and whether that put them out. */
+  feedKill(k: FeedKill): void {
+    const line = el('div', `kf ${k.tone}${k.eliminated ? ' out' : ''}`.trim());
+    const name = (who: string, color: readonly [number, number, number], shape: number | undefined, role: string): HTMLSpanElement => {
+      const span = el('span', `kf-name ${role}`);
+      span.style.color = nameColor(color);
+      const glyph = el('span', 'kf-shape');
+      glyph.innerHTML = shapeGlyph(shape);
+      span.append(glyph, who);
+      return span;
+    };
+    if (k.killer !== null) line.append(name(k.killer, k.killerColor, k.killerShape, 'killer'));
+    // How: the weapon, and a ledge if they went over the edge (pushed, or with nobody near).
+    const how = el('span', 'kf-how');
+    const weapon = k.weapon === W_ROCKET ? 'blast' : k.weapon === W_ORB ? 'pulse' : '';
+    if (weapon) {
+      const icon = el('span', `kf-icon ${weapon}`);
+      icon.innerHTML = weapon === 'blast' ? ICON_BLAST : ICON_PULSE;
+      how.append(icon);
+    }
+    if (k.fell || !weapon) {
+      const icon = el('span', 'kf-icon edge');
+      icon.innerHTML = ICON_EDGE;
+      how.append(icon);
+    }
+    how.title = `${weapon === 'blast' ? 'Blast Orb' : weapon === 'pulse' ? 'Pulse Repeater' : ''}${weapon && k.fell ? ', ' : ''}${k.fell ? 'over the edge' : ''}`;
+    line.append(how, name(k.victim, k.victimColor, k.victimShape, 'victim'));
+    if (k.self) line.append(el('span', 'kf-tag kf-self', 'SELF'));
+    if (k.eliminated) line.append(el('span', 'kf-tag', 'OUT'));
+    this.pushFeed(line);
+  }
+
+  private pushFeed(line: HTMLElement): void {
     this.feed.append(line);
     while (this.feed.children.length > 5) this.feed.firstElementChild!.remove();
     window.setTimeout(() => line.remove(), FEED_LIFE_MS);

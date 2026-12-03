@@ -575,7 +575,8 @@ describe('battle royale', () => {
     w.zonePace = 0;
     const t = w.targets[0];
     let events = shootDown(w, t);
-    expect(events.find((e) => e.type === 'kill')).toMatchObject({ killer: PLAYER, victim: t.id, eliminated: false, fell: false });
+    // (Shot down with the repeater, and the feed is told so.)
+    expect(events.find((e) => e.type === 'kill')).toMatchObject({ killer: PLAYER, victim: t.id, eliminated: false, fell: false, weapon: W_ORB });
     expect(t.out).toBe(false);
     expect(w.standing).toBe(3);
     events.push(...run(w, emptyCmd(), RESPAWN_DELAY + 0.5));
@@ -601,15 +602,17 @@ describe('battle royale', () => {
     while (w.zone.radius > 320) run(w, cmd, 1 / TICK_RATE);
     w.zonePace = 0;
     const [a, b] = w.targets;
-    // The player hurt one of them a moment ago; nobody touched the other.
+    // The player hurt one of them with the repeater a moment ago; nobody touched the other.
     a.lastHitBy = PLAYER;
     a.lastHitTime = w.time;
+    a.lastHitWeapon = W_ORB;
     drop(w, a.body!.origin);
     drop(w, b.body!.origin);
     const kills = run(w, cmd, 1 / TICK_RATE).filter((e) => e.type === 'kill');
+    // The kill feed says what sent each over: the repeater, and nothing at all.
     expect(kills).toEqual([
-      { type: 'kill', killer: PLAYER, victim: a.id, fell: true, eliminated: false },
-      { type: 'kill', killer: NOBODY, victim: b.id, fell: true, eliminated: false },
+      { type: 'kill', killer: PLAYER, victim: a.id, fell: true, weapon: W_ORB, eliminated: false },
+      { type: 'kill', killer: NOBODY, victim: b.id, fell: true, weapon: -1, eliminated: false },
     ]);
     expect(w.player.lives).toBe(2);
   });

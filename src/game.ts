@@ -952,18 +952,28 @@ export class Game {
       }
       case 'kill': {
         const victim = e.victim === PLAYER ? 'You' : botName(e.victim);
-        const tail = e.eliminated ? '  ·  out' : '';
+        const self = e.killer === e.victim;
+        const nobody = e.killer === NOBODY;
+        hud.feedKill({
+          killer: self || nobody ? null : e.killer === PLAYER ? 'You' : botName(e.killer),
+          victim,
+          killerColor: this.colorOf(e.killer),
+          victimColor: this.colorOf(e.victim),
+          killerShape: this.shapes.get(e.killer),
+          victimShape: this.shapes.get(e.victim),
+          // (From a server that does not say, it is simply not shown.)
+          weapon: e.weapon ?? -1,
+          fell: e.fell,
+          self,
+          eliminated: e.eliminated,
+          tone: e.victim === PLAYER ? 'me' : e.killer === PLAYER ? 'you' : '',
+        });
         if (e.killer === PLAYER && e.victim !== PLAYER) {
-          hud.feedLine(`You ▸ ${victim}${e.fell ? ' (over the edge)' : ''}${tail}`, 'you');
           if (this.state === 'playing') {
             sfx.life();
             const lives = world.player.lives;
             hud.toast(world.royale ? `${e.eliminated ? 'Knocked out' : 'Shot down'} ${victim}  ·  ${lives} spare ${lives === 1 ? 'life' : 'lives'} banked` : `Shot down ${victim}`, 3);
           }
-        } else if (e.killer === NOBODY || e.killer === e.victim) {
-          hud.feedLine(`${victim} ${e.fell ? 'went over the edge' : 'blew up'}${tail}`, e.victim === PLAYER ? 'me' : e.eliminated ? 'out' : '');
-        } else {
-          hud.feedLine(`${botName(e.killer)} ▸ ${victim}${e.fell ? ' (over the edge)' : ''}${tail}`, e.victim === PLAYER ? 'me' : e.eliminated ? 'out' : '');
         }
         break;
       }

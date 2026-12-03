@@ -188,6 +188,11 @@ export type GameEvent =
       killer: number;
       victim: number;
       fell: boolean;
+      /**
+       * The last weapon to hurt them: what did it, or (when they fell) what
+       * sent them over. -1 when nothing did: the ground simply went.
+       */
+      weapon: WeaponId | -1;
       /** The victim had no lives left and is out of the match. */
       eliminated: boolean;
     }

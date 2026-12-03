@@ -207,7 +207,11 @@ Pick **Solo Royale** on the home page. There are no drifters or sentries here: o
 
 The break is drawn as a hot orange line along the lip, with a veil of lit dust rising from it so that it can be
 seen from below and from across the arena. The HUD shows how many are left, your spare lives, and a running
-list of who got whom; it warns you only when you are actually over the edge.
+list of who got whom and with what: the Blast Orb, the Pulse Repeater, or a ledge for over the edge (with the
+weapon beside it when somebody knocked them there), each name in its owner's colour and shape, and OUT on a
+last life. It warns you only when you are actually over the edge.
+
+![The kill feed: who got whom, and with what](docs/kill-feed.jpg)
 
 ## Teams
 
