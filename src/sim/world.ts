@@ -8,7 +8,6 @@
 // away from the outside in (see zone.ts), and the last one left wins.
 
 import { leadTarget } from './aim';
-import { arenaMove, floorHeight, placeOnFloor } from './arena';
 import { Trace, segmentSphere } from './collision';
 import {
   ENERGY_MAX,
@@ -44,18 +43,9 @@ import {
   SELF_DAMAGE_SCALE,
   TICK_DT,
   TUNING_GLIDE,
-  TUNING_ARENA,
-  type ArenaTuning,
-  DROPPED_LIFE,
-  MEDKIT_HEALTH,
-  MEDKIT_RESPAWN,
-  SWITCH_TIME,
-  TIER_ODDS,
-  WEAPON_RESPAWN,
 } from './constants';
 import { type GlideBody, type GlideEnv, glideMove, placeOnTerrain } from './glide';
 import type { MapData } from './mapdef';
-import { Solids } from './solids';
 import { Rng } from './rng';
 import { TARGET_RESPAWN_DELAY, type Target, type TargetCtx, createTarget, knockTarget, placeTarget, updateTarget } from './targets';
 import { Heightfield } from './terrain';
@@ -69,14 +59,9 @@ import {
   type UserCmd,
   emptyCmd,
   WEAPON_COUNT,
-  W_LASER,
   W_ORB,
-  W_RAIL,
   W_ROCKET,
-  W_SHOTGUN,
-  TIER_DAMAGE,
   type WeaponId,
-  startingArms,
 } from './types';
 import { type Vec3, angleVectors, vclone, vcopy, vec3, vma, vnormalize, vset } from './vec';
 import { WEAPONS, type WeaponDef, damageAt } from './weapons';
@@ -97,8 +82,6 @@ export interface Projectile {
   prev: Vec3;
   vel: Vec3;
   age: number;
-  /** Arena: how many times its usual damage it does (the tier of the weapon that fired it). */
-  scale?: number;
 }
 
 /** Something to pick up, fallen (or falling) from the sky. */
@@ -111,16 +94,6 @@ export interface Pickup {
   prev: Vec3;
   /** Still on its way down. */
   falling: boolean;
-  /** Arena: which weapon, and what tier, for one that is a weapon. */
-  weapon?: WeaponId;
-  tier?: number;
-  /** Arena: one with a place of its own on the map, back this long after it is taken (Infinity: never). */
-  spot?: boolean;
-  respawnAt?: number;
-  /** How high its place was built: it rests on whatever is under that, which may since have sunk. */
-  baseY?: number;
-  /** Arena: dropped by somebody shot down, and gone at this time. */
-  expires?: number;
 }
 
 /**
@@ -185,10 +158,6 @@ const hitNormal = vec3();
 const dir = vec3();
 const aimAt = vec3();
 const relVel = vec3();
-const rightV = vec3();
-const upV = vec3();
-/** Hitscan: damage dealt to each person by one shot's rays, added up. */
-const dealt = new Map<number, number>();
 const botFwd = vec3();
 const spot = vec3();
 /** Where someone a bot is looking at is (the centre of their orb) and how they are moving: see World.mark(). */
@@ -272,14 +241,6 @@ export class World {
 
   /** Movement tuning. Fields may be changed at any time. */
   readonly glide: GlideTuning = { ...TUNING_GLIDE };
-  /** Arena: how running goes there. */
-  readonly arenaTuning: ArenaTuning = { ...TUNING_ARENA };
-  /** Arena: the blocks standing on the ground (null in the pit). */
-  readonly solids: Solids | null;
-  /** This is an arena, not the pit. */
-  readonly arena: boolean;
-  /** Being run ahead of the server on a player's own machine (see predict): shots are shown, never scored. */
-  private predicting = false;
   /** This world's weapon definitions; safe to adjust at runtime. */
   readonly weapons: WeaponDef[] = WEAPONS.map((w) => ({ ...w }));
   /** Multiplier on all knockback the player receives. */
@@ -350,8 +311,6 @@ export class World {
     this.teamSize = size;
     const t = map.terrain;
     this.terrain = map.royale ? new Heightfield(t.cells, t.cellSize, t.heights) : t;
-    this.arena = !!map.arena;
-    this.solids = map.arena ? new Solids(map.arena.blocks) : null;
     this.rng = new Rng(seed);
     this.player = {
       origin: vec3(),
@@ -366,9 +325,7 @@ export class World {
       skiing: false,
       outOfBounds: false,
       jolted: false,
-      refire: [0, 0, 0, 0, 0],
-      arms: startingArms(),
-      weapon: W_ORB,
+      refire: [0, 0],
       health: PLAYER_MAX_HEALTH,
       maxHealth: PLAYER_MAX_HEALTH,
       lastDamageTime: -100,
@@ -388,80 +345,14 @@ export class World {
       ceiling: map.ceiling,
       emit: (e) => this.events.push(e),
     };
-    if (this.solids) {
-      this.glideEnv.solids = this.solids;
-      this.glideEnv.arena = this.arenaTuning;
-    }
     // Bots share the terrain and tuning but nobody needs to hear them land.
     this.botEnv = { ...this.glideEnv, emit: undefined };
     this.targetCtx = { dt: TICK_DT, time: 0, rng: this.rng, speedScale: 1, glide: this.botEnv, safeRadius: map.playRadius };
     for (let i = 0; i < WEAPON_COUNT; i++) this.stats.push({ shots: 0, hits: 0, damage: 0, kills: 0 });
     map.targets.forEach((def, i) => this.targets.push(createTarget(i, def, this.rng, this.botEnv)));
     this.nextDropAt = this.rng.range(DROP_INTERVAL_MIN, DROP_INTERVAL_MAX);
-    // (An arena deathmatch has medkits standing about instead of things falling from the sky.)
-    if (this.arena && !map.royale) this.nextDropAt = Infinity;
-    if (map.arena) this.layOut();
     if (map.royale) this.lineUp(map.royale.ring);
     else this.respawnPlayer(0);
-  }
-
-  /** The ground has fallen away beyond this far from the middle (Infinity: none has), and the blocks on it with it. */
-  setCollapse(radius: number): void {
-    const t = this.terrain;
-    if (t.collapseRadius === radius) return;
-    t.collapseRadius = radius;
-    this.solids?.sink((x, z) => t.sunk(x, z));
-  }
-
-  /** Height of whatever is underfoot at (x, z), at or below `y`: the ground, or the top of a block. */
-  floor(x: number, z: number, y = Infinity): number {
-    return floorHeight(this.glideEnv, x, z, y);
-  }
-
-  /** Does the line between two points pass through the ground or a block? */
-  blocked(sx: number, sy: number, sz: number, ex: number, ey: number, ez: number): boolean {
-    return this.terrain.rayBlocked(sx, sy, sz, ex, ey, ez) || (this.solids !== null && this.solids.blocked(sx, sy, sz, ex, ey, ez));
-  }
-
-  /** Arena: put out the weapons (and in a deathmatch the medkits) where the map says they lie. */
-  private layOut(): void {
-    const a = this.map.arena!;
-    const rng = this.rng;
-    const royale = this.royale;
-    for (const spot of a.weapons) {
-      let weapon = spot.weapon;
-      let tier = 0;
-      if (royale) {
-        // Anything, of any tier: the better tiers rarer.
-        const roll = rng.next();
-        tier = roll < TIER_ODDS[0] ? 0 : roll < TIER_ODDS[0] + TIER_ODDS[1] ? 1 : 2;
-        const pool: WeaponId[] = tier > 0 ? [W_ROCKET, W_RAIL, W_SHOTGUN, W_LASER, W_ORB] : [W_ROCKET, W_RAIL, W_SHOTGUN, W_LASER];
-        weapon = pool[rng.int(pool.length)];
-      }
-      this.addPickup('weapon', spot.pos.x, spot.pos.y, spot.pos.z, weapon, tier, true);
-    }
-    if (!royale) for (const m of a.medkits) this.addPickup('medkit', m.x, m.y, m.z, -1, 0, true);
-  }
-
-  /** Put something to be picked up down at (x, y, z): resting on whatever is under it. */
-  private addPickup(kind: PickupKind, x: number, y: number, z: number, weapon: number, tier: number, spot: boolean, expires?: number): Pickup {
-    let pk = this.pickups.find((q) => !q.active && !q.spot);
-    if (!pk) {
-      pk = { id: this.pickups.length, kind, active: false, pos: vec3(), prev: vec3(), falling: false };
-      this.pickups.push(pk);
-    }
-    pk.kind = kind;
-    pk.active = true;
-    pk.falling = false;
-    pk.weapon = weapon >= 0 ? (weapon as WeaponId) : undefined;
-    pk.tier = tier;
-    pk.spot = spot;
-    pk.respawnAt = Infinity;
-    pk.baseY = y + 0.5;
-    pk.expires = expires;
-    vset(pk.pos, x, this.floor(x, z, pk.baseY) + DROP_HOVER, z);
-    vcopy(pk.prev, pk.pos);
-    return pk;
   }
 
   resetStats(): void {
@@ -501,7 +392,7 @@ export class World {
     const bots = this.targets.filter((t) => t.body);
     const n = bots.length + 1;
     const turn = this.rng.range(0, Math.PI * 2);
-    this.setCollapse(this.zone.radius);
+    this.terrain.collapseRadius = this.zone.radius;
     const size = this.teamSize;
     const groups = n / size;
     for (let i = 0; i < n; i++) {
@@ -546,15 +437,11 @@ export class World {
     }
   }
 
-  /** Stand the player on the ground at (x, z), good as new. (In the arena, on whatever is there at or below `y`.) */
-  private placePlayer(x: number, z: number, yaw: number, y = Infinity): void {
+  /** Stand the player on the ground at (x, z), good as new. */
+  private placePlayer(x: number, z: number, yaw: number): void {
     const p = this.player;
     // The position only says where; the ground says how high.
-    if (this.arena) placeOnFloor(p, this.glideEnv, x, z, y);
-    else placeOnTerrain(p, this.terrain, x, z);
-    p.arms = startingArms();
-    p.weapon = W_ORB;
-    p.refire.fill(0);
+    placeOnTerrain(p, this.terrain, x, z);
     vcopy(this.prevOrigin, p.origin);
     p.energy = ENERGY_MAX;
     p.energyDelay = 0;
@@ -598,7 +485,7 @@ export class World {
       if (pick === nearest) pick = (pick + 1 + this.rng.int(spawns.length - 1)) % spawns.length;
     }
     const sp = spawns[pick];
-    this.placePlayer(sp.pos.x, sp.pos.z, sp.yaw, sp.pos.y + 1);
+    this.placePlayer(sp.pos.x, sp.pos.z, sp.yaw);
   }
 
   /** Height of the eye (and of the muzzle) above the player's origin. */
@@ -618,9 +505,7 @@ export class World {
       p.burstAt = time + BURST_COOLDOWN;
       if (!quiet) this.events.push({ type: 'burst' });
     }
-    const env = quiet ? this.botEnv : this.glideEnv;
-    if (this.arena) arenaMove(p, cmd, TICK_DT, env);
-    else glideMove(p, cmd, TICK_DT, env);
+    glideMove(p, cmd, TICK_DT, quiet ? this.botEnv : this.glideEnv);
   }
 
   /**
@@ -635,9 +520,7 @@ export class World {
     p.pitch = cmd.pitch;
     if (this.playerUp) {
       this.movePlayer(cmd, this.time, false);
-      this.predicting = true;
       this.updateGun(p, cmd, TICK_DT, PLAYER);
-      this.predicting = false;
     }
     this.tick++;
     this.time = this.tick * TICK_DT;
@@ -721,8 +604,7 @@ export class World {
     const cmd = t.cmd ?? IDLE;
     const b = t.body!;
     if (burstMove(b, cmd, this.time >= t.burstAt)) t.burstAt = this.time + BURST_COOLDOWN;
-    if (this.arena) arenaMove(b, cmd, dt, this.botEnv);
-    else glideMove(b, cmd, dt, this.botEnv);
+    glideMove(b, cmd, dt, this.botEnv);
     vset(t.pos, b.origin.x, b.origin.y + GLIDE_HOVER, b.origin.z);
     vcopy(t.vel, b.velocity);
     this.updateGun(t, cmd, dt, t.id);
@@ -759,7 +641,7 @@ export class World {
 
     if (royale && !this.over) {
       if (advanceZone(this.zone, dt * this.zonePace)) this.events.push({ type: 'zone' });
-      this.setCollapse(this.zone.radius);
+      this.terrain.collapseRadius = this.zone.radius;
       // Fewer lives can be held as the match goes on: three, then two, then one.
       // (For a team's shared stock: five, then three, then one.)
       const third = Math.min(2, Math.floor(this.zone.progress * 3));
@@ -820,14 +702,10 @@ export class World {
    * every shot heats it, it cools whenever it is not firing, and if it gets
    * all the way hot it shuts off until it is stone cold again.
    */
-  private updateGun(p: { refire: number[]; heat: number; overheated: boolean; arms: number[]; weapon: WeaponId }, cmd: UserCmd, dt: number, owner: number): void {
-    if (this.arena) {
-      this.updateArenaGun(p, cmd, dt, owner);
-      return;
-    }
+  private updateGun(p: { refire: [number, number]; heat: number; overheated: boolean }, cmd: UserCmd, dt: number, owner: number): void {
     const refire = p.refire;
     let pulsed = false;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < WEAPON_COUNT; i++) {
       if (refire[i] > 0) refire[i] -= dt;
       const held = i === W_ROCKET ? cmd.attack : cmd.pulse && !p.overheated;
       if (!held) {
@@ -859,168 +737,26 @@ export class World {
     }
   }
 
-  /**
-   * Arena: one weapon in hand at a time, from among those picked up, fired
-   * with the left button. Each has its own cooldown, which runs whether it
-   * is in hand or not; changing weapons takes a moment. The repeater runs
-   * hot as it does in the pit.
-   */
-  private updateArenaGun(p: { refire: number[]; heat: number; overheated: boolean; arms: number[]; weapon: WeaponId }, cmd: UserCmd, dt: number, owner: number): void {
-    const refire = p.refire;
-    const want = cmd.weapon;
-    if (want >= 0 && want < WEAPON_COUNT && want !== p.weapon && p.arms[want] >= 0) {
-      p.weapon = want as WeaponId;
-      if (refire[want] < SWITCH_TIME) refire[want] = SWITCH_TIME;
-    }
-    const w = p.weapon;
-    let pulsed = false;
-    for (let i = 0; i < WEAPON_COUNT; i++) {
-      if (refire[i] > 0) refire[i] -= dt;
-      const held = i === w && cmd.attack && !(i === W_ORB && p.overheated);
-      if (!held) {
-        if (refire[i] < 0) refire[i] = 0;
-      } else if (refire[i] <= 0) {
-        const def = this.weapons[i];
-        this.fire(def, cmd, owner, TIER_DAMAGE[Math.max(0, p.arms[i])] ?? 1);
-        refire[i] += def.refire;
-        if (i === W_ORB) {
-          pulsed = true;
-          p.heat += def.refire / this.pulseHeatTime;
-          if (p.heat >= 1) {
-            p.heat = 1;
-            p.overheated = true;
-          }
-        }
-      } else if (i === W_ORB) {
-        pulsed = true;
-      }
-    }
-    if (!pulsed && p.heat > 0) {
-      p.heat -= dt / this.pulseCoolTime;
-      if (p.heat <= 0) {
-        p.heat = 0;
-        p.overheated = false;
-      }
-    }
-  }
-
-  private fire(def: WeaponDef, cmd: UserCmd, owner: number, scale = 1): void {
+  private fire(def: WeaponDef, cmd: UserCmd, owner: number): void {
     const t = owner === PLAYER ? null : this.targets[owner];
     const p = this.player;
     // The eye is the centre of the orb, whoever's it is.
     if (t) vcopy(eye, t.pos);
     else vset(eye, p.origin.x, p.origin.y + this.eyeHeight(), p.origin.z);
-    if (def.hitscan) {
-      this.hitscan(def, owner, eye, cmd.yaw, cmd.pitch, scale);
-      if (!t) this.stats[def.id].shots++;
-      return;
-    }
     angleVectors(cmd.yaw, cmd.pitch, fwd);
 
     // Shots come from the eye so they land exactly on the crosshair. They
-    // start a little way out, unless the ground (or a wall) is closer than that.
+    // start a little way out, unless the ground is closer than that.
     vma(start, eye, fwd, MUZZLE_FORWARD);
     this.terrain.traceRay(tr, eye, start);
     if (tr.fraction < 1) vcopy(start, tr.endpos);
-    if (this.solids) {
-      this.solids.trace(tr, eye, start);
-      if (tr.fraction < 1) vcopy(start, tr.endpos);
-    }
 
-    this.launch(def, owner, start, fwd, t ? t.body!.velocity : p.velocity, this.lag.get(owner) ?? 0, scale);
+    this.launch(def, owner, start, fwd, t ? t.body!.velocity : p.velocity, this.lag.get(owner) ?? 0);
     if (!t) this.stats[def.id].shots++;
   }
 
-  /**
-   * An instant shot (arena): one ray, or a shotgun's spread of them, from
-   * `from` along the view, each stopped by the ground, a block, or the first
-   * person it meets. A person's shot meets everybody where that person saw
-   * them (see `view`). Damage from all of one shot's rays is added up for
-   * each person it hit and dealt at once. On a player's own machine, running
-   * ahead of the server, the rays are drawn and nothing else.
-   */
-  private hitscan(def: WeaponDef, owner: number, from: Vec3, yaw: number, pitch: number, scale: number): void {
-    const mine = owner === PLAYER;
-    const freeForAll = this.royale;
-    const anyone = mine || freeForAll || this.targets[owner]?.human === true;
-    const view = this.view.get(owner);
-    const back = this.predicting || view === undefined ? 0 : Math.max(0, Math.min(PAST_TICKS - 1, Math.round(this.tick + 1 - view)));
-    const reach = def.reach ?? 100;
-    const n = def.pellets ?? 1;
-    const spread = def.spread ?? 0;
-    angleVectors(yaw, pitch, fwd, rightV, upV);
-    const ends: number[] = [];
-    dealt.clear();
-    for (let i = 0; i < n; i++) {
-      // A fixed pattern, turned a little each tick: the same on every machine.
-      if (n > 1) {
-        const a = i * 2.39996 + this.tick * 0.7;
-        const r = spread * 0.5 * Math.sqrt((i + 0.5) / n);
-        const ox = Math.cos(a) * r;
-        const oy = Math.sin(a) * r;
-        vset(dir, fwd.x + rightV.x * ox + upV.x * oy, fwd.y + rightV.y * ox + upV.y * oy, fwd.z + rightV.z * ox + upV.z * oy);
-        vnormalize(dir, dir);
-      } else {
-        vcopy(dir, fwd);
-      }
-      vma(end, from, dir, reach);
-      this.terrain.traceRay(tr, from, end);
-      let best = tr.fraction;
-      if (this.solids) {
-        this.solids.trace(tr, from, end);
-        if (tr.fraction < best) best = tr.fraction;
-      }
-      let who = NOBODY;
-      for (let k = 0; k < this.targets.length; k++) {
-        const t = this.targets[k];
-        if (!t.alive || t.id === owner || this.allies(owner, t.id) || !(anyone || t.human)) continue;
-        if (back > 0) {
-          if (!this.saw(k, back)) continue;
-        } else vcopy(sawPos, t.pos);
-        const f = segmentSphere(from.x, from.y, from.z, end.x, end.y, end.z, sawPos.x, sawPos.y, sawPos.z, t.radius);
-        if (f >= 0 && f < best) {
-          best = f;
-          who = t.id;
-        }
-      }
-      if (!mine && this.playerUp && !this.allies(owner, PLAYER)) {
-        const p = this.player;
-        let there = true;
-        if (back > 0) there = this.saw(-1, back);
-        else vset(sawPos, p.origin.x, p.origin.y + GLIDE_HOVER, p.origin.z);
-        const f = there ? segmentSphere(from.x, from.y, from.z, end.x, end.y, end.z, sawPos.x, sawPos.y, sawPos.z, GLIDE_RADIUS) : -1;
-        if (f >= 0 && f < best) {
-          best = f;
-          who = PLAYER;
-        }
-      }
-      const d = reach * best;
-      ends.push(from.x + dir.x * d, from.y + dir.y * d, from.z + dir.z * d);
-      if (who !== NOBODY) dealt.set(who, (dealt.get(who) ?? 0) + def.damage * damageAt(def, d) * scale);
-    }
-    this.events.push({ type: 'beam', weapon: def.id, owner, from: vclone(from), ends });
-    if (this.predicting) return;
-    let damaged = false;
-    for (const [who, amount] of dealt) {
-      if (who === PLAYER) {
-        const p = this.player;
-        vset(dir, p.origin.x - from.x, p.origin.y + GLIDE_HOVER - from.y, p.origin.z - from.z);
-        vnormalize(dir, dir);
-        const points = amount * this.soften(owner);
-        this.knockPlayer(dir, points * def.knock);
-        this.damagePlayer(points, owner, def.id, from);
-      } else {
-        const t = this.targets[who];
-        vset(dir, t.pos.x - from.x, t.pos.y - from.y, t.pos.z - from.z);
-        vnormalize(dir, dir);
-        if (this.damageTarget(t, amount * (t.human ? this.soften(owner) : 1), owner, def.id, t.pos, false, dir)) damaged = true;
-      }
-    }
-    if (mine && damaged) this.stats[def.id].hits++;
-  }
-
   /** Put a projectile into the world. `velocity` is the shooter's own, part of which the shot may carry. */
-  private launch(def: WeaponDef, owner: number, from: Vec3, direction: Vec3, velocity: Vec3, lag = 0, scale = 1): void {
+  private launch(def: WeaponDef, owner: number, from: Vec3, direction: Vec3, velocity: Vec3, lag = 0): void {
     let pr = this.projectiles.find((x) => !x.active);
     if (!pr) {
       pr = { id: 0, weapon: def.id, owner, active: false, from: vec3(), pos: vec3(), prev: vec3(), vel: vec3(), age: 0 };
@@ -1031,7 +767,6 @@ export class World {
     pr.owner = owner;
     pr.active = true;
     pr.age = 0;
-    pr.scale = scale;
     vcopy(pr.from, from);
     vcopy(pr.pos, from);
     vcopy(pr.prev, from);
@@ -1265,7 +1000,7 @@ export class World {
     if (time >= t.nextLook) {
       t.nextLook = time + BOT_LOOK_INTERVAL;
       const d = Math.hypot(px - t.pos.x, py - t.pos.y, pz - t.pos.z);
-      t.sees = d < BOT_RANGE && !this.blocked(t.pos.x, t.pos.y, t.pos.z, px, py, pz);
+      t.sees = d < BOT_RANGE && !this.terrain.rayBlocked(t.pos.x, t.pos.y, t.pos.z, px, py, pz);
     }
     if (!t.sees) {
       t.sight = 0;
@@ -1277,45 +1012,19 @@ export class World {
 
     const rng = this.rng;
     const dist = Math.hypot(px - t.pos.x, py - t.pos.y, pz - t.pos.z);
-    const altitude = py - GLIDE_HOVER - this.floor(px, pz, py);
+    const altitude = py - GLIDE_HOVER - this.terrain.height(px, pz);
     // Blast at someone near the ground, where a miss still splashes, and the
     // more readily the closer they are; the repeater otherwise, in bursts.
     let weapon: WeaponId;
-    if (this.arena) {
-      const pick = this.botArenaWeapon(t, dist, altitude);
-      if (pick < 0) return;
-      weapon = pick as WeaponId;
-    } else if (t.burst > 0) weapon = W_ORB;
+    if (t.burst > 0) weapon = W_ORB;
     else if (altitude < 5) weapon = rng.next() < (dist < 100 ? 0.65 : dist < 170 ? 0.4 : 0.25) ? W_ROCKET : W_ORB;
     else weapon = rng.next() < 0.12 ? W_ROCKET : W_ORB;
     // An overheated repeater is no use: the blast has to do until it has cooled.
-    if (weapon === W_ORB && t.overheated && !this.arena) {
+    if (weapon === W_ORB && t.overheated) {
       weapon = W_ROCKET;
       t.burst = 0;
     }
     const def = this.weapons[weapon];
-    const scale = this.arena ? (TIER_DAMAGE[Math.max(0, t.arms[weapon])] ?? 1) : 1;
-    t.weapon = weapon;
-    if (def.hitscan) {
-      // Straight at them: an instant shot needs no lead. The rail is aimed with care.
-      vset(dir, px - t.pos.x, py - t.pos.y, pz - t.pos.z);
-      vnormalize(dir, dir);
-      const sigma = (BOT_ERROR_BEST + (BOT_ERROR_WORST - BOT_ERROR_BEST) * (1 - this.botAccuracy)) * (hard ? 0.35 : 1) * (weapon === W_RAIL ? 0.6 : 1);
-      const yaw = Math.atan2(-dir.x, -dir.z) + (rng.next() + rng.next() - 1) * sigma;
-      const pitch = Math.asin(dir.y < -1 ? -1 : dir.y > 1 ? 1 : dir.y) + (rng.next() + rng.next() - 1) * sigma;
-      this.hitscan(def, t.id, t.pos, yaw, pitch, scale);
-      const slow = hard ? 0.5 : 1;
-      if (weapon === W_LASER) {
-        // Held on them for a second or so at a time.
-        if (t.burst <= 0) t.burst = hard ? 30 : 18;
-        t.burst--;
-        t.nextShot = time + (t.burst > 0 ? def.refire : rng.range(0.8, 1.5) * slow);
-      } else {
-        t.burst = 0;
-        t.nextShot = time + def.refire + rng.range(weapon === W_RAIL ? 0.5 : 0.15, weapon === W_RAIL ? 1.4 : 0.5) * slow;
-      }
-      return;
-    }
 
     // Where they will be when the shot arrives, if they carry on as they are.
     const body = t.body!;
@@ -1345,7 +1054,7 @@ export class World {
     angleVectors(yaw, pitch, botFwd);
 
     vma(start, t.pos, botFwd, t.radius + 0.4);
-    this.launch(def, t.id, start, botFwd, body.velocity, 0, scale);
+    this.launch(def, t.id, start, botFwd, body.velocity);
 
     if (weapon === W_ORB) {
       if (t.burst <= 0) t.burst = hard ? BOT_BURST * 2 : BOT_BURST;
@@ -1362,62 +1071,18 @@ export class World {
     }
   }
 
-  /**
-   * Arena: which of the weapons it has a bot should use on someone this far
-   * off (and this high above whatever is under them); -1 for none just now.
-   */
-  private botArenaWeapon(t: Target, dist: number, altitude: number): WeaponId | -1 {
-    const a = t.arms;
-    if (t.burst > 0) return t.weapon;
-    const r = this.rng.next();
-    if (a[W_SHOTGUN] >= 0 && dist < 16) return W_SHOTGUN;
-    if (a[W_LASER] >= 0 && dist < 30) return W_LASER;
-    if (a[W_RAIL] >= 0 && dist > 18 && r < 0.75) return W_RAIL;
-    if (a[W_ROCKET] >= 0 && altitude < 5 && dist < 130 && r < 0.6) return W_ROCKET;
-    if (t.overheated) return a[W_ROCKET] >= 0 ? W_ROCKET : a[W_RAIL] >= 0 ? W_RAIL : -1;
-    return W_ORB;
-  }
-
-  /** Arena deathmatch: a spawn point, as far from everybody as a few tries find, into `spot` (y included). */
-  private arenaSpawn(self: number): number {
-    const spawns = this.map.spawns;
-    let best = -1;
-    let pick = 0;
-    for (let i = 0; i < 5; i++) {
-      const k = this.rng.int(spawns.length);
-      const s = spawns[k].pos;
-      let nearest = 1e9;
-      const p = this.player;
-      if (self !== PLAYER && this.playerUp) nearest = Math.hypot(p.origin.x - s.x, p.origin.y - s.y, p.origin.z - s.z);
-      for (const t of this.targets) {
-        if (!t.alive || !t.body || t.id === self) continue;
-        const d = Math.hypot(t.pos.x - s.x, t.pos.y - s.y, t.pos.z - s.z);
-        if (d < nearest) nearest = d;
-      }
-      if (nearest > best) {
-        best = nearest;
-        pick = k;
-      }
-    }
-    const s = spawns[pick];
-    vset(spot, s.pos.x, s.pos.y + 1, s.pos.z);
-    return s.yaw;
-  }
-
   /** Bring a dead target back: where it belongs, or in a battle royale somewhere there is still ground. */
   private reviveTarget(t: Target): void {
     if (t.body && this.royale) {
       this.safeSpot(t.id);
       placeTarget(t, this.rng, this.time, this.botEnv, spot.x, spot.z);
-    } else if (t.body && this.arena) {
-      this.arenaSpawn(t.id);
-      placeTarget(t, this.rng, this.time, this.botEnv, spot.x, spot.z, spot.y);
     } else {
       placeTarget(t, this.rng, this.time, this.botEnv);
     }
     if (t.human) {
       t.burstAt = 0;
-      t.refire.fill(0);
+      t.refire[0] = 0;
+      t.refire[1] = 0;
     }
     this.events.push({ type: 'targetSpawn', targetId: t.id });
   }
@@ -1458,19 +1123,7 @@ export class World {
       if (def.drop > 0) pr.vel.y -= def.drop * dt;
       vma(end, pos, pr.vel, dt);
       this.terrain.traceRay(tr, pos, end);
-      if (this.solids) {
-        // A block in the way first: it is what the shot meets.
-        const ground = tr.fraction;
-        vcopy(hitNormal, tr.normal);
-        this.solids.trace(tr, pos, end);
-        if (tr.fraction >= ground) {
-          tr.fraction = ground;
-          vcopy(tr.normal, hitNormal);
-          vset(tr.endpos, pos.x + (end.x - pos.x) * ground, pos.y + (end.y - pos.y) * ground, pos.z + (end.z - pos.z) * ground);
-        }
-      }
       let best = tr.fraction;
-      const scale = pr.scale ?? 1;
       let hitTarget: Target | null = null;
       let hitPlayer = false;
 
@@ -1556,7 +1209,7 @@ export class World {
           direct: true,
         });
         // The further a shot has come, the less it does.
-        const reach = damageAt(def, Math.hypot(hitPos.x - pr.from.x, hitPos.y - pr.from.y, hitPos.z - pr.from.z)) * scale;
+        const reach = damageAt(def, Math.hypot(hitPos.x - pr.from.x, hitPos.y - pr.from.y, hitPos.z - pr.from.z));
         let damaged = false;
         if (hitTarget) {
           damaged = this.damageTarget(hitTarget, def.damage * reach * (hitTarget.human ? this.soften(pr.owner) : 1), pr.owner, def.id, hitPos, false, dir);
@@ -1582,7 +1235,7 @@ export class World {
           direct: false,
         });
         if (def.splashRadius > 0) {
-          const reach = damageAt(def, Math.hypot(hitPos.x - pr.from.x, hitPos.y - pr.from.y, hitPos.z - pr.from.z)) * scale;
+          const reach = damageAt(def, Math.hypot(hitPos.x - pr.from.x, hitPos.y - pr.from.y, hitPos.z - pr.from.z));
           if (this.splash(hitPos, def, reach, pr.owner, pr.from, null, false) && mine) this.stats[def.id].hits++;
         }
       } else {
@@ -1664,7 +1317,7 @@ export class World {
         const centre = Math.hypot(dx, dy, dz);
         const dist = Math.max(0, centre - t.radius);
         if (dist >= radius) continue;
-        if (this.blocked(origin.x, origin.y, origin.z, t.pos.x, t.pos.y, t.pos.z)) continue;
+        if (this.terrain.rayBlocked(origin.x, origin.y, origin.z, t.pos.x, t.pos.y, t.pos.z)) continue;
         const points = def.splashDamage * reach * (1 - (1 - def.splashMin) * (dist / radius));
         if (centre > 1e-6) vset(dir, dx / centre, dy / centre, dz / centre);
         else vset(dir, 0, 1, 0);
@@ -1687,7 +1340,7 @@ export class World {
     const cz = o.z - origin.z;
     const centre = Math.hypot(cx, cy, cz);
     const dist = Math.max(0, centre - GLIDE_RADIUS);
-    if (dist >= radius || this.blocked(origin.x, origin.y, origin.z, o.x, o.y + GLIDE_HOVER, o.z)) return hitAny;
+    if (dist >= radius || this.terrain.rayBlocked(origin.x, origin.y, origin.z, o.x, o.y + GLIDE_HOVER, o.z)) return hitAny;
     const points = def.splashDamage * reach * (1 - (1 - def.splashMin) * (dist / radius));
     if (centre > 1e-6) vset(dir, cx / centre, cy / centre, cz / centre);
     else vset(dir, 0, 1, 0);
@@ -1764,7 +1417,6 @@ export class World {
   private downTarget(t: Target, killer: number, fell: boolean, weapon: WeaponId | -1): void {
     t.alive = false;
     t.health = 0;
-    if (t.body && !fell) this.dropArms(t, t.pos);
     if (killer === PLAYER) this.stats[t.lastHitWeapon].kills++;
     if (t.body && killer !== t.id) this.healKiller(killer);
     if (!this.royale && t.body && killer !== t.id) this.score(killer);
@@ -1798,10 +1450,6 @@ export class World {
   private downPlayer(killer: number, fell: boolean, weapon: WeaponId | -1): void {
     const p = this.player;
     this.deaths++;
-    if (!fell) {
-      vset(hitPos, p.origin.x, p.origin.y + GLIDE_HOVER, p.origin.z);
-      this.dropArms(p, hitPos);
-    }
     vset(p.velocity, 0, 0, 0);
     p.boosting = false;
     p.skiing = false;
@@ -1973,7 +1621,7 @@ export class World {
           const kind: PickupKind = rng.next() < 0.5 ? 'health' : 'damage';
           const a = rng.range(0, Math.PI * 2);
           const r = Math.sqrt(rng.next()) * reach;
-          let pk = this.pickups.find((q) => !q.active && !q.spot);
+          let pk = this.pickups.find((q) => !q.active);
           if (!pk) {
             pk = { id: this.pickups.length, kind, active: false, pos: vec3(), prev: vec3(), falling: true };
             this.pickups.push(pk);
@@ -1981,14 +1629,9 @@ export class World {
           pk.kind = kind;
           pk.active = true;
           pk.falling = true;
-          pk.spot = false;
-          pk.weapon = undefined;
-          pk.tier = 0;
-          pk.baseY = undefined;
-          pk.expires = undefined;
           const x = Math.cos(a) * r;
           const z = Math.sin(a) * r;
-          vset(pk.pos, x, this.terrain.height(x, z) + DROP_HEIGHT + (this.solids ? this.solids.top : 0), z);
+          vset(pk.pos, x, this.terrain.height(x, z) + DROP_HEIGHT, z);
           vcopy(pk.prev, pk.pos);
           if (kind === 'health') health++;
           else damage++;
@@ -1998,20 +1641,10 @@ export class World {
     }
 
     for (const pk of this.pickups) {
-      if (!pk.active) {
-        // A weapon or a medkit in its place comes back a while after it is taken.
-        if (pk.spot && time >= (pk.respawnAt ?? Infinity)) {
-          pk.active = true;
-          pk.respawnAt = Infinity;
-        } else continue;
-      }
-      if (pk.expires !== undefined && time >= pk.expires) {
-        pk.active = false;
-        continue;
-      }
+      if (!pk.active) continue;
       vcopy(pk.prev, pk.pos);
-      // Down to just above the sand (or whatever stands on it), and then wherever that goes.
-      const rest = (this.arena ? this.floor(pk.pos.x, pk.pos.z, pk.baseY ?? pk.pos.y) : this.terrain.height(pk.pos.x, pk.pos.z)) + DROP_HOVER;
+      // Down to just above the sand, and then wherever the sand goes.
+      const rest = this.terrain.height(pk.pos.x, pk.pos.z) + DROP_HOVER;
       if (pk.falling) {
         pk.pos.y -= DROP_FALL_SPEED * dt;
         if (pk.pos.y <= rest) pk.falling = false;
@@ -2022,10 +1655,10 @@ export class World {
         pk.active = false;
         continue;
       }
-      // Whoever gets to it first has it (as long as it is any use to them).
+      // Whoever gets to it first has it.
       let who = NOBODY;
       let best = PICKUP_REACH;
-      if (this.playerUp && this.wants(p, pk)) {
+      if (this.playerUp) {
         const d = Math.hypot(p.origin.x - pk.pos.x, p.origin.y + GLIDE_HOVER - pk.pos.y, p.origin.z - pk.pos.z);
         if (d < best) {
           best = d;
@@ -2033,7 +1666,7 @@ export class World {
         }
       }
       for (const t of this.targets) {
-        if (!t.body || !t.alive || !this.wants(t, pk)) continue;
+        if (!t.body || !t.alive) continue;
         const d = Math.hypot(t.pos.x - pk.pos.x, t.pos.y - pk.pos.y, t.pos.z - pk.pos.z);
         if (d < best) {
           best = d;
@@ -2042,28 +1675,23 @@ export class World {
       }
       if (who === NOBODY) continue;
       pk.active = false;
-      // (One in a place of its own, in a deathmatch, is back in a while.)
-      if (pk.spot && !this.royale) pk.respawnAt = time + (pk.kind === 'medkit' ? MEDKIT_RESPAWN : WEAPON_RESPAWN);
-      const q = who === PLAYER ? p : this.targets[who];
-      if (pk.kind === 'health') {
-        q.maxHealth += PICKUP_HEALTH;
-        q.health += PICKUP_HEALTH;
-      } else if (pk.kind === 'damage') {
-        q.damageUntil = time + PICKUP_DAMAGE_TIME;
-      } else if (pk.kind === 'medkit') {
-        q.health = Math.min(q.maxHealth, q.health + MEDKIT_HEALTH);
-      } else if (pk.weapon !== undefined) {
-        // A weapon: kept until shot down. One you had none of goes straight into your hand.
-        const had = q.arms[pk.weapon];
-        q.arms[pk.weapon] = pk.tier ?? 0;
-        if (had < 0) q.weapon = pk.weapon;
+      if (who === PLAYER) {
+        if (pk.kind === 'health') {
+          p.maxHealth += PICKUP_HEALTH;
+          p.health += PICKUP_HEALTH;
+        } else {
+          p.damageUntil = time + PICKUP_DAMAGE_TIME;
+        }
+      } else {
+        const t = this.targets[who];
+        if (pk.kind === 'health') {
+          t.maxHealth += PICKUP_HEALTH;
+          t.health += PICKUP_HEALTH;
+        } else {
+          t.damageUntil = time + PICKUP_DAMAGE_TIME;
+        }
       }
-      const e: GameEvent = { type: 'pickup', kind: pk.kind, who, pos: vclone(pk.pos) };
-      if (pk.weapon !== undefined) {
-        e.weapon = pk.weapon;
-        e.tier = pk.tier ?? 0;
-      }
-      this.events.push(e);
+      this.events.push({ type: 'pickup', kind: pk.kind, who, pos: vclone(pk.pos) });
     }
 
     // Bots go out of their way for one that is close.
@@ -2071,9 +1699,9 @@ export class World {
       for (const t of this.targets) {
         if (!t.body || !t.alive) continue;
         t.seek = false;
-        let near = this.arena ? 90 : 260;
+        let near = 260;
         for (const pk of this.pickups) {
-          if (!pk.active || !this.wants(t, pk)) continue;
+          if (!pk.active) continue;
           const d = Math.hypot(pk.pos.x - t.pos.x, pk.pos.z - t.pos.z);
           if (d < near) {
             near = d;
@@ -2084,26 +1712,6 @@ export class World {
         }
       }
     }
-  }
-
-  /** Is this of any use to them: a weapon better than the one of its kind they have, a medkit when they are hurt? */
-  private wants(q: { arms: number[]; health: number; maxHealth: number }, pk: Pickup): boolean {
-    if (pk.kind === 'weapon') return pk.weapon !== undefined && q.arms[pk.weapon] < (pk.tier ?? 0);
-    if (pk.kind === 'medkit') return q.health < q.maxHealth;
-    return true;
-  }
-
-  /** Arena: someone shot down leaves the weapon in their hand behind, unless it is the repeater everyone starts with. */
-  private dropArms(q: { arms: number[]; weapon: WeaponId }, at: Vec3): void {
-    if (!this.arena) return;
-    const w = q.weapon;
-    const tier = q.arms[w];
-    if (tier < 0 || (w === W_ORB && tier === 0)) return;
-    const pk = this.addPickup('weapon', at.x, at.y, at.z, w, tier, false, this.time + DROPPED_LIFE);
-    // (It drops from where they were to whatever is under them.)
-    pk.baseY = at.y;
-    q.arms = startingArms();
-    q.weapon = W_ORB;
   }
 
   /** Deathmatch: a kill for `id`. The first to the limit ends the match, and everyone is told where they came. */

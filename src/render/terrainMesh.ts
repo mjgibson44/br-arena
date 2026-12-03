@@ -21,7 +21,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MapData, RGB } from '../sim/mapdef';
-import { Solids } from '../sim/solids';
 import type { Heightfield } from '../sim/terrain';
 
 export const TERRAIN_DLIGHTS = 6;
@@ -112,11 +111,6 @@ export interface TerrainUniforms {
   /** rgb colour (premultiplied by strength), w band width. */
   ringCol: { value: THREE.Vector4[] };
   ringCount: { value: number };
-  /** The floor's colour: on level ground, and on steep faces. */
-  floorLight: { value: THREE.Vector3 };
-  floorDark: { value: THREE.Vector3 };
-  /** How strongly a grid of lines is drawn on the floor (0: none, as in the Pit). */
-  grid: { value: number };
 }
 
 export function createTerrainUniforms(map: MapData): TerrainUniforms {
@@ -151,9 +145,6 @@ export function createTerrainUniforms(map: MapData): TerrainUniforms {
     ringPos: { value: Array.from({ length: TERRAIN_RINGS }, () => new THREE.Vector4(0, -1e4, 0, 0)) },
     ringCol: { value: Array.from({ length: TERRAIN_RINGS }, () => new THREE.Vector4(0, 0, 0, 1)) },
     ringCount: { value: 0 },
-    floorLight: { value: new THREE.Vector3(...SAND_LIGHT) },
-    floorDark: { value: new THREE.Vector3(...SAND_DARK) },
-    grid: { value: 0 },
   };
 }
 
@@ -234,9 +225,6 @@ uniform vec4 ringPos[${TERRAIN_RINGS}];
 uniform vec4 ringCol[${TERRAIN_RINGS}];
 uniform int ringCount;
 uniform vec4 collapse;
-uniform vec3 floorLight;
-uniform vec3 floorDark;
-uniform float grid;
 varying vec3 vWorld;
 varying vec4 vHaze;
 varying float vNear;
@@ -265,14 +253,7 @@ void main() {
   // no pixel is near one, so almost none pays for the second lookup.
   if (baked.a > 0.004) light += textureLod(poolTex, uv, 0.0).rgb * baked.a;
   // Sand: one colour, drifting very slightly lighter on crests and darker on steep faces.
-  vec3 c = mix(floorDark, floorLight, clamp(0.5 + (n.y - 0.92) * 4.0, 0.0, 1.0)) * light;
-  // The Arena's floor: a grid of faint lines every eight metres, to tell how fast it is going by.
-  if (grid > 0.0 && vDist < 260.0) {
-    float gw = 0.05 + vDist * 0.0016;
-    vec2 g = abs(fract(vWorld.xz / 8.0 + 0.5) - 0.5) * 8.0;
-    float line = 1.0 - smoothstep(gw, gw * 2.0, min(g.x, g.y));
-    c *= 1.0 - grid * line * (1.0 - vDist / 260.0);
-  }
+  vec3 c = mix(vec3(${SAND_DARK.join(', ')}), vec3(${SAND_LIGHT.join(', ')}), clamp(0.5 + (n.y - 0.92) * 4.0, 0.0, 1.0)) * light;
 
   // Wind ripples: barely there, and only close by. Without something on the
   // sand to slide past, there is no sense of how fast you are going.
@@ -334,13 +315,10 @@ const POOL_RADIUS = 110;
 async function bake(t: Heightfield, map: MapData, onProgress?: (f: number) => void): Promise<Uint8Array> {
   const n = t.cells + 1;
   const cs = t.cellSize;
+  const H = t.heights;
   const light = new Uint8Array(n * n * 4);
   const sun = map.sunDir;
-  // What shadows are cast by: the ground, and in the Arena the blocks standing on it.
-  const H = map.arena ? withBlocks(t, new Solids(map.arena.blocks)) : t.heights;
-  let maxY = t.maxY;
-  for (let k = 0; k < H.length; k++) if (H[k] > maxY) maxY = H[k];
-  const G = t.heights;
+  const maxY = t.maxY;
   const origin = t.origin;
   const inv = 1 / cs;
   const PENUMBRA = 0.035;
@@ -370,10 +348,10 @@ async function bake(t: Heightfield, map: MapData, onProgress?: (f: number) => vo
     for (let i = 0; i < n; i++) {
       const x = origin + i * cs;
       const k = j * n + i;
-      const h = G[k];
+      const h = H[k];
       // Normal from central differences.
-      const hx = (G[j * n + Math.min(i + 1, n - 1)] - G[j * n + Math.max(i - 1, 0)]) / ((Math.min(i + 1, n - 1) - Math.max(i - 1, 0)) * cs);
-      const hz = (G[Math.min(j + 1, n - 1) * n + i] - G[Math.max(j - 1, 0) * n + i]) / ((Math.min(j + 1, n - 1) - Math.max(j - 1, 0)) * cs);
+      const hx = (H[j * n + Math.min(i + 1, n - 1)] - H[j * n + Math.max(i - 1, 0)]) / ((Math.min(i + 1, n - 1) - Math.max(i - 1, 0)) * cs);
+      const hz = (H[Math.min(j + 1, n - 1) * n + i] - H[Math.max(j - 1, 0) * n + i]) / ((Math.min(j + 1, n - 1) - Math.max(j - 1, 0)) * cs);
       const nl = 1 / Math.sqrt(hx * hx + 1 + hz * hz);
       const nx = -hx * nl;
       const ny = nl;
@@ -432,20 +410,6 @@ async function bake(t: Heightfield, map: MapData, onProgress?: (f: number) => vo
     for (let j = 1; j < n - 1; j++) light[(j * n + i) * 4 + 2] = (row[j - 1] + 2 * row[j] + row[j + 1]) / 4;
   }
   return light;
-}
-
-/** The ground's heights with the tops of the blocks standing on it, sample by sample: what the sun is blocked by. */
-function withBlocks(t: Heightfield, solids: Solids): Float32Array {
-  const n = t.cells + 1;
-  const out = new Float32Array(t.heights);
-  for (let j = 0; j < n; j++) {
-    const z = t.origin + j * t.cellSize;
-    for (let i = 0; i < n; i++) {
-      const top = solids.floorAt(t.origin + i * t.cellSize, z);
-      if (top > out[j * n + i]) out[j * n + i] = top;
-    }
-  }
-  return out;
 }
 
 /** Wrap baked data as a smoothly filtered texture covering the terrain. */
@@ -733,13 +697,9 @@ export interface TerrainSet {
   lightTex: THREE.Texture;
   poolTex: THREE.Texture;
   mapOrigin: number;
-  mapInvCell: number;
   mapSize: number;
   texScale: number;
   texOffset: number;
-  floorLight: RGB;
-  floorDark: RGB;
-  grid: number;
 }
 
 /** Bake a terrain's lighting and wrap it up for the shaders. Takes a moment; reports progress as it goes. */
@@ -752,44 +712,9 @@ export async function bakeTerrainSet(map: MapData, onProgress?: (f: number) => v
     lightTex: lightTexture(light, n),
     poolTex: poolColorTexture(t, map),
     mapOrigin: t.origin,
-    mapInvCell: 1 / t.cellSize,
     mapSize: n,
     texScale: 1 / (n * t.cellSize),
     texOffset: (0.5 - t.origin / t.cellSize) / n,
-    ...floorOf(map),
-  };
-}
-
-/** What colour a map's floor is, and whether it has the Arena's grid on it. */
-function floorOf(map: MapData): { floorLight: RGB; floorDark: RGB; grid: number } {
-  const f = map.arena?.floor;
-  if (!f) return { floorLight: SAND_LIGHT, floorDark: SAND_DARK, grid: 0 };
-  return { floorLight: f, floorDark: [f[0] * 0.86, f[1] * 0.86, f[2] * 0.86], grid: 0.16 };
-}
-
-/**
- * A terrain to draw at once, without waiting for its light to be baked: level, lit and unshadowed.
- * Good enough for a moment, while the real one is made.
- */
-export function quickTerrainSet(map: MapData): TerrainSet {
-  const t = map.terrain;
-  const n = t.cells + 1;
-  const light = new Uint8Array(n * n * 4);
-  for (let k = 0; k < n * n; k++) {
-    light[k * 4] = 128;
-    light[k * 4 + 1] = 128;
-    light[k * 4 + 2] = 255;
-  }
-  return {
-    heightTex: heightTexture(t),
-    lightTex: lightTexture(light, n),
-    poolTex: poolColorTexture(t, map),
-    mapOrigin: t.origin,
-    mapInvCell: 1 / t.cellSize,
-    mapSize: n,
-    texScale: 1 / (n * t.cellSize),
-    texOffset: (0.5 - t.origin / t.cellSize) / n,
-    ...floorOf(map),
   };
 }
 
@@ -799,11 +724,7 @@ export function useTerrainSet(uniforms: TerrainUniforms, set: TerrainSet): void 
   uniforms.lightTex.value = set.lightTex;
   uniforms.poolTex.value = set.poolTex;
   uniforms.mapOrigin.value = set.mapOrigin;
-  uniforms.mapInvCell.value = set.mapInvCell;
   uniforms.mapSize.value = set.mapSize;
-  uniforms.floorLight.value.set(...set.floorLight);
-  uniforms.floorDark.value.set(...set.floorDark);
-  uniforms.grid.value = set.grid;
   uniforms.texScale.value = set.texScale;
   uniforms.texOffset.value = set.texOffset;
 }

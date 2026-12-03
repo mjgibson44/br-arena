@@ -2,7 +2,7 @@
 // choices; in a match, Esc brings up a short pause menu; and Settings is reachable from anywhere.
 
 import { GAME_NAME_MAX, type GameInfo, type GameList, NAME_MAX, NET_MODES, NET_PLAYERS, type NetMode, type ServerMsg, cleanGameName, cleanName } from '../net/protocol';
-import type { GameMode, GameStyle } from '../sim/types';
+import type { GameMode } from '../sim/types';
 import { type MatchStats, el } from './hud';
 import { type CrosshairStyle, DEFAULT_SETTINGS, SETTING_RANGE, type Settings, saveSettings } from './settings';
 
@@ -16,7 +16,7 @@ export interface MenuCallbacks {
   /** A setting that only takes effect at start-up changed: start again. */
   onRestart(): void;
   /** Make a game of your own on the server, called `game`, for other people to join from the list. */
-  onHostGame(game: string, mode: NetMode, style: GameStyle, bots: boolean, hard: boolean): void;
+  onHostGame(game: string, mode: NetMode, bots: boolean, hard: boolean): void;
   /** Join a game from the server's list. */
   onJoinGame(game: GameInfo): void;
   /** Whoever runs the game: start the match, with everyone in the lobby. */
@@ -44,12 +44,6 @@ const CONTROLS: [string, string][] = [
 const MODES: GameMode[] = ['deathmatch', 'royale', 'duos', 'teams'];
 
 const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo Royale', duos: 'Duos', teams: 'Team Royale' };
-const STYLES: GameStyle[] = ['pit', 'arena'];
-const STYLE_NAMES: Record<GameStyle, string> = { pit: 'The Pit', arena: 'Arena' };
-const STYLE_HINTS: Record<GameStyle, string> = {
-  pit: 'Open dunes: ski downhill for speed, boost up the next rise. Blast and repeater, one on each button.',
-  arena: 'Built levels of floors, halls and towers: run to build speed, find weapons. Space jetpack, Shift boost, right click zooms.',
-};
 
 const BOTS: [name: string, on: boolean, hard: boolean][] = [
   ['Regular', true, false],
@@ -131,7 +125,6 @@ export class Menu {
   private fullNote!: HTMLDivElement;
   // making a game
   private hostMode: NetMode = 'royale';
-  private hostStyle: GameStyle = 'pit';
   private hostBots = true;
   private hostHard = false;
   private gameNameInput!: HTMLInputElement;
@@ -301,26 +294,6 @@ export class Menu {
     this.refreshers.push(showMode);
     showMode();
 
-    const styles = el('div', 'segmented');
-    const styleHint = el('div', 'field-hint');
-    const showStyle = (): void => {
-      for (const b of styles.children) b.classList.toggle('on', (b as HTMLElement).dataset.value === this.settings.style);
-      styleHint.textContent = STYLE_HINTS[this.settings.style];
-    };
-    for (const value of STYLES) {
-      const b = el('button', '', STYLE_NAMES[value]);
-      b.type = 'button';
-      b.dataset.value = value;
-      b.addEventListener('click', () => {
-        this.settings.style = value;
-        showStyle();
-        this.changed();
-      });
-      styles.append(b);
-    }
-    this.refreshers.push(showStyle);
-    showStyle();
-
     const skill = el('div', 'segmented');
     const showSkill = (): void => {
       for (const b of skill.children) b.classList.toggle('on', ((b as HTMLElement).dataset.value === 'hard') === this.settings.hardBots);
@@ -350,7 +323,7 @@ export class Menu {
     });
 
     const form = el('div', 'form');
-    form.append(this.field('Style', styles, styleHint), this.field('Mode', modes), this.field('Bot difficulty', skill));
+    form.append(this.field('Mode', modes), this.field('Bot difficulty', skill));
     const actions = el('div', 'form-actions');
     actions.append(this.playButton);
     screen.append(form, actions);
@@ -442,7 +415,7 @@ export class Menu {
         const row = el('div', 'game-row');
         const main = el('div', 'game-main');
         const bots = g.bots ? (g.hard ? 'hard bots' : 'bots') : 'no bots';
-        main.append(el('div', 'game-name', g.name), el('div', 'game-sub', `${STYLE_NAMES[g.style ?? 'pit']}  ·  ${MODE_NAMES[g.mode]}  ·  ${bots}  ·  run by ${g.host}`));
+        main.append(el('div', 'game-name', g.name), el('div', 'game-sub', `${MODE_NAMES[g.mode]}  ·  ${bots}  ·  run by ${g.host}`));
         const full = g.n >= g.max;
         const state = el('div', `game-state ${g.playing ? 'playing' : 'lobby'}`, g.playing ? 'Playing' : 'In lobby');
         const join = el('button', 'ghost', full ? 'Full' : 'Join');
@@ -488,18 +461,6 @@ export class Menu {
       modes.append(b);
     }
 
-    const styles = el('div', 'segmented');
-    for (const style of STYLES) {
-      const b = el('button', '', STYLE_NAMES[style]);
-      b.type = 'button';
-      b.addEventListener('click', () => {
-        this.hostStyle = style;
-        this.refreshCreate();
-      });
-      this.createRefreshers.push(() => b.classList.toggle('on', this.hostStyle === style));
-      styles.append(b);
-    }
-
     const bots = el('div', 'segmented');
     for (const [name, on, hard] of BOTS) {
       const b = el('button', '', name);
@@ -520,11 +481,11 @@ export class Menu {
       if (this.online !== 'idle' || this.createButton.disabled) return;
       const name = cleanGameName(input.value);
       input.value = name;
-      this.cb.onHostGame(name, this.hostMode, this.hostStyle, this.hostBots, this.hostBots && this.hostHard);
+      this.cb.onHostGame(name, this.hostMode, this.hostBots, this.hostBots && this.hostHard);
     });
     this.createSummary = el('div', 'field-hint create-summary');
 
-    form.append(this.field('Game name', input, nameHint), this.field('Style', styles), this.field('Mode', modes), this.field('Bots', bots));
+    form.append(this.field('Game name', input, nameHint), this.field('Mode', modes), this.field('Bots', bots));
     const actions = el('div', 'form-actions');
     actions.append(this.createSummary, this.createButton);
     form.append(actions);
@@ -617,7 +578,7 @@ export class Menu {
       else if (w.host) what = short > 0 ? `Waiting for ${short} more to join` : 'Start the match when everyone is in';
       else if (w.names?.length) what = `Waiting for ${w.names[0]} to start the match…`;
       else what = short > 0 ? `Waiting for ${short} more…` : 'Waiting…';
-      sub = `${STYLE_NAMES[w.style ?? 'pit']}  ·  ${MODE_NAMES[w.mode]}  ·  ${bots}  ·  ${people}  ·  ${what}`;
+      sub = `${MODE_NAMES[w.mode]}  ·  ${bots}  ·  ${people}  ·  ${what}`;
     }
     text.append(el('div', 'online-status-title', title), el('div', 'online-status-sub', sub));
     // Who is in the lobby, whoever runs it first.
@@ -782,8 +743,8 @@ export class Menu {
     defaults.type = 'button';
     defaults.addEventListener('click', () => {
       // Which game to play, and what you are called, are not settings in this sense.
-      const { antialias, lowLatency, mode, style, hardBots, name } = this.settings;
-      Object.assign(this.settings, DEFAULT_SETTINGS, { mode, style, hardBots, name });
+      const { antialias, lowLatency, mode, hardBots, name } = this.settings;
+      Object.assign(this.settings, DEFAULT_SETTINGS, { mode, hardBots, name });
       this.refresh();
       this.changed();
       if (this.settings.antialias !== antialias || this.settings.lowLatency !== lowLatency) this.cb.onRestart();

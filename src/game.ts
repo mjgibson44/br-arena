@@ -6,8 +6,6 @@ import * as THREE from 'three';
 import { Sfx } from './audio/sfx';
 import { Input, type LockResult } from './input/input';
 import { AutoScale } from './render/autoScale';
-import { BeamViews } from './render/beams';
-import { BlockMesh } from './render/blocks';
 import { Dust } from './render/dust';
 import { Effects } from './render/effects';
 import { Gfx, quakeFovToVertical } from './render/gfx';
@@ -24,7 +22,6 @@ import {
   buildBeacons,
   buildTerrainMesh,
   useTerrainSet,
-  quickTerrainSet,
   buildVeil,
   createTerrainUniforms,
 } from './render/terrainMesh';
@@ -34,26 +31,8 @@ import { type ClientMsg, type GameList, LIST_PATH, NET_PATH, type ServerMsg, typ
 import { applyTuning, netMap } from './net/setup';
 import { GLIDE_HOVER, GLIDE_RADIUS, MUZZLE_FORWARD, TICK_DT } from './sim/constants';
 import type { MapData } from './sim/mapdef';
-import { buildArena, buildCitadel, buildFoundry } from './sim/maps/arena';
 import { buildDuneSea } from './sim/maps/duneSea';
-import type { Heightfield } from './sim/terrain';
-import {
-  type GameEvent,
-  type GameMode,
-  type GameStyle,
-  NOBODY,
-  PLAYER,
-  TIER_COLORS,
-  TIER_NAMES,
-  W_LASER,
-  W_ORB,
-  W_RAIL,
-  W_ROCKET,
-  W_SHOTGUN,
-  emptyCmd,
-  teamGame,
-} from './sim/types';
-import { WEAPONS } from './sim/weapons';
+import { type GameEvent, type GameMode, NOBODY, PLAYER, W_ORB, W_ROCKET, emptyCmd, teamGame } from './sim/types';
 import { angleVectors, vec3 } from './sim/vec';
 import { World } from './sim/world';
 import { Hud, type MatchStats } from './ui/hud';
@@ -113,35 +92,6 @@ function ordinal(n: number): string {
 
 /** Sand kicked up by skiing glows this colour; boosters burn this one. */
 const SPRAY: readonly [number, number, number] = [1.0, 0.8, 0.55];
-/** The Arena, zoomed in: the view narrows to this fraction of its width, and the mouse turns it this much less. */
-const ZOOM = 0.42;
-
-/** A colour as three numbers from 0 to 1. */
-function rgbOf(hex: number): [number, number, number] {
-  return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
-}
-const WEAPON_RGB = WEAPONS.map((w) => rgbOf(w.color));
-const TIER_RGB = TIER_COLORS.map(rgbOf);
-
-/** How each of the Arena's instant weapons is drawn: half its width in metres, and how long it takes to fade. */
-const BEAM_LOOK: Record<number, { width: number; life: number }> = {
-  [W_RAIL]: { width: 0.22, life: 0.75 },
-  [W_LASER]: { width: 0.1, life: 0.07 },
-};
-/** The scatter gun is drawn as a blast of balls of light, flying out this fast to where each pellet stopped. */
-const PELLET_SPEED = 170;
-interface Pellet {
-  x: number;
-  y: number;
-  z: number;
-  dx: number;
-  dy: number;
-  dz: number;
-  /** How far it goes, and how far it has got. */
-  len: number;
-  at: number;
-  color: readonly [number, number, number];
-}
 const EXHAUST: readonly [number, number, number] = [0.55, 0.88, 1.0];
 
 export class Game {
@@ -178,14 +128,6 @@ export class Game {
   private teamsSet!: TerrainSet;
   private baseBeacons!: THREE.Group;
   private teamsBeacons!: THREE.Group;
-  /** The Arena's grounds, each baked once (and drawn unbaked until then), and their landmarks; and the blocks of the match being played. */
-  private readonly arenaSets = new Map<Heightfield, TerrainSet>();
-  private readonly arenaBeacons = new Map<Heightfield, THREE.Group>();
-  private blocks: BlockMesh | null = null;
-  private beams!: BeamViews;
-  private pellets: Pellet[] = [];
-  /** How far zoomed in the view is: 1 for not at all, ZOOM for all the way. */
-  private zoom = 1;
   /** Play was asked for by way of "New match": start over rather than carry on. */
   private wantNewMatch = false;
 
@@ -248,7 +190,7 @@ export class Game {
         else this.wantNewMatch = true;
         void this.play();
       },
-      onHostGame: (game, mode, style, bots, hard) => this.goOnline({ t: 'host', game, mode, style, bots, hard, name: this.settings.name }, game),
+      onHostGame: (game, mode, bots, hard) => this.goOnline({ t: 'host', game, mode, bots, hard, name: this.settings.name }, game),
       onJoinGame: (game) => this.goOnline({ t: 'join', id: game.id, name: this.settings.name }, game.name),
       onBeginOnline: () => this.sendOnline({ t: 'begin' }),
       onBackToLobby: () => this.net?.toLobby(),
@@ -341,7 +283,6 @@ export class Game {
     this.effects = new Effects(gfx.scene, uniforms);
     this.targets = new TargetViews(gfx.scene, world, glow, this.effects.additive, this.effects.solid, 1 / uniforms.fogDensity.value, this.assignLooks());
     this.projectiles = new ProjectileViews(gfx.scene, this.effects);
-    this.beams = new BeamViews(gfx.scene);
 
     // Compile every shader up front so the first burst of effects doesn't hitch.
     gfx.renderer.compile(gfx.scene, gfx.camera);
@@ -356,38 +297,6 @@ export class Game {
 
     this.last = performance.now();
     requestAnimationFrame(this.frame);
-    // The Arena's grounds, lit in the background, so that they are ready when they are wanted.
-    window.setTimeout(() => void this.bakeArenas(), 1500);
-  }
-
-  /** Bake the light of each of the Arena's grounds, one after another, unless it has been done already. */
-  private async bakeArenas(): Promise<void> {
-    for (const map of [buildFoundry(), buildCitadel('royale', 1), buildCitadel('teams', 1)]) await this.bakeArena(map);
-  }
-
-  private readonly baking = new Map<Heightfield, Promise<void>>();
-
-  private bakeArena(map: MapData): Promise<void> {
-    const t = map.terrain;
-    let job = this.baking.get(t);
-    if (!job) {
-      job = bakeTerrainSet(map).then((set) => {
-        this.arenaSets.set(t, set);
-        // (Being played on, and drawn unbaked meanwhile: the real thing, from now on.)
-        if (this.world.map.terrain === t) useTerrainSet(this.groundUniforms, set);
-      });
-      this.baking.set(t, job);
-    }
-    return job;
-  }
-
-  /** What draws one of the Arena's grounds: baked if that has been done, and otherwise for now unbaked. */
-  private arenaSet(map: MapData): TerrainSet {
-    const t = map.terrain;
-    const had = this.arenaSets.get(t);
-    if (had) return had;
-    void this.bakeArena(map);
-    return quickTerrainSet(map);
   }
 
   // --- state changes -----------------------------------------------------------------
@@ -516,7 +425,7 @@ export class Game {
     // is over, or a different game (or a fresh one) has been asked for.
     if (this.online === 'playing') {
       // An online match goes on whether you are looking or not: there is nothing to start.
-    } else if (this.attract || this.wantNewMatch || mode !== w.mode || (this.settings.style === 'arena') !== w.arena || w.over || (w.royale && !w.player.alive)) {
+    } else if (this.attract || this.wantNewMatch || mode !== w.mode || w.over || (w.royale && !w.player.alive)) {
       this.beginMatch(mode, this.attract);
     }
     this.state = 'playing';
@@ -535,44 +444,16 @@ export class Game {
    * new views of everything in it. The ground itself, and what draws it,
    * is the same for every match.
    */
-  private beginMatch(
-    mode: GameMode,
-    first: boolean,
-    net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; m?: number; style?: GameStyle },
-  ): void {
-    const style: GameStyle = net ? (net.style ?? 'pit') : this.settings.style;
+  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; m?: number }): void {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
     const big = teamGame(mode);
-    const arena = style === 'arena';
-    const pitGround = (big ? this.teamsMap : this.baseMap).terrain;
-    const map = net
-      ? netMap(mode, pitGround, net.bots, net.fill, style)
-      : arena
-        ? buildArena(mode, DEFAULT_TUNING.royaleBots)
-        : royale
-          ? buildDuneSea(mode, this.baseMap.terrain, DEFAULT_TUNING.royaleBots)
-          : this.baseMap;
-    // Draw the ground this match is on, its landmarks, and (in the Arena) its blocks.
-    useTerrainSet(this.groundUniforms, arena ? this.arenaSet(map) : big ? this.teamsSet : this.baseSet);
-    this.baseBeacons.visible = !arena && !big;
-    this.teamsBeacons.visible = !arena && big;
-    for (const [t, group] of this.arenaBeacons) group.visible = arena && t === map.terrain;
-    if (arena && !this.arenaBeacons.has(map.terrain) && map.beacons.length) {
-      const group = buildBeacons(map, this.groundUniforms);
-      this.arenaBeacons.set(map.terrain, group);
-      this.gfx.scene.add(group);
-    }
-    this.blocks?.dispose();
-    this.blocks = null;
-    if (map.arena) {
-      this.blocks = new BlockMesh(map.arena.blocks, map.arena.tones, this.groundUniforms);
-      this.gfx.scene.add(this.blocks.mesh);
-    }
-    this.input.arena = arena;
-    this.input.resetWeapons();
-    this.zoom = 1;
+    const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots, net.fill) : royale ? buildDuneSea(mode, this.baseMap.terrain, DEFAULT_TUNING.royaleBots) : this.baseMap;
+    // Draw the ground this match is on.
+    useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
+    this.baseBeacons.visible = !big;
+    this.teamsBeacons.visible = big;
     // Every battle royale is a different one; the practice arena is always the same.
     this.world = new World(map, net ? net.seed : royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
     people.clear();
@@ -585,8 +466,6 @@ export class Game {
     this.targets.dispose();
     this.targets = new TargetViews(this.gfx.scene, this.world, this.glow, this.effects.additive, this.effects.solid, 1 / this.groundUniforms.fogDensity.value, this.assignLooks());
     this.projectiles.clear();
-    this.beams.clear();
-    this.pellets.length = 0;
     this.applyTuning();
     this.hud.newMatch(
       this.world,
@@ -599,17 +478,10 @@ export class Game {
     this.drainEvents();
     this.input.setView(this.spawnYaw, 0);
     if (net) {
-      const game = `${arena ? 'Arena ' : ''}${mode === 'deathmatch' ? 'deathmatch' : mode === 'teams' ? 'team royale' : mode === 'duos' ? 'duos' : 'solo royale'}`;
+      const game = mode === 'deathmatch' ? 'deathmatch' : mode === 'teams' ? 'team royale' : mode === 'duos' ? 'duos' : 'solo royale';
       const mates = (this.world.teams[0]?.members ?? []).filter((id) => people.has(id)).map(botName);
       const side = teamGame(mode) ? `  ·  ${mates.length ? `with ${mates.join(' and ')}` : 'the rest of your team are bots'}` : '';
       this.hud.toast(`Online  ·  ${game}  ·  ${net.fill ? (net.hard ? 'people and hard bots' : 'people and bots') : 'no bots'}${side}  ·  you are ${this.myName()}`, 7);
-    } else if (arena) {
-      this.hud.toast(
-        royale
-          ? `Arena  ·  ${map.name}  ·  weapons lie about, the rarer ones stronger  ·  the ground falls away from the outside in  ·  Space jetpack, Shift boost, 1-5 or the wheel to change weapons`
-          : `Arena  ·  ${map.name}  ·  run to build up speed  ·  Space jetpack, Shift boost, right click zoom, 1-5 or the wheel to change weapons`,
-        8,
-      );
     } else if (royale) {
       this.hud.toast(
         teamGame(mode)
@@ -989,7 +861,7 @@ export class Game {
           effects.addLight(e.pos.x, e.pos.y, e.pos.z, c[0] * 1.3, c[1] * 1.3, c[2] * 1.3, e.weapon === W_ORB ? 4 : 7, 0.1);
           break;
         }
-        if (e.weapon === W_ROCKET || world.arena) this.input.consumeAttack();
+        if (e.weapon === W_ROCKET) this.input.consumeAttack();
         sfx.fire(e.weapon);
         this.muzzleFrom(
           e.pos.x - e.dir.x * MUZZLE_FORWARD,
@@ -997,8 +869,7 @@ export class Game {
           e.pos.z - e.dir.z * MUZZLE_FORWARD,
           this.cmd.yaw,
           this.cmd.pitch,
-          // (In the Arena there is one weapon in hand, and it is held on the right.)
-          e.weapon === W_ROCKET && !world.arena ? -1 : 1,
+          e.weapon === W_ROCKET ? -1 : 1,
         );
         const c = this.colorOf(PLAYER);
         this.projectiles.spawn(world, e.projId, e.weapon, muzzle, c);
@@ -1019,9 +890,6 @@ export class Game {
       }
       case 'projectileExpired':
         this.projectiles.end(e.projId);
-        break;
-      case 'beam':
-        this.showBeam(e);
         break;
       case 'hit': {
         const t = world.targets[e.targetId];
@@ -1097,16 +965,6 @@ export class Game {
         break;
       }
       case 'pickup': {
-        if (e.kind === 'weapon' || e.kind === 'medkit') {
-          const c = e.kind === 'medkit' ? ([0.4, 1.4, 0.6] as const) : TIER_RGB[e.tier ?? 0];
-          effects.addLight(e.pos.x, e.pos.y, e.pos.z, c[0], c[1], c[2], 9, 0.3);
-          if (e.who === PLAYER && this.state === 'playing') {
-            sfx.life();
-            if (e.kind === 'medkit') hud.toast('+50 health', 2);
-            else if (e.weapon !== undefined) hud.toast(`${TIER_NAMES[e.tier ?? 0]} ${WEAPONS[e.weapon].name}${(e.tier ?? 0) > 0 ? `  ·  +${Math.round(((e.tier ?? 0) === 1 ? 0.2 : 0.45) * 100)}% damage` : ''}`, 2.5);
-          }
-          break;
-        }
         const gold = e.kind === 'damage';
         effects.addLight(e.pos.x, e.pos.y, e.pos.z, gold ? 1.6 : 0.5, gold ? 1.2 : 1.6, gold ? 0.3 : 0.6, 16, 0.4);
         if (e.who === PLAYER) {
@@ -1181,87 +1039,6 @@ export class Game {
     }
   }
 
-  /** An instant shot: a line of light from the gun to wherever each of its rays stopped, and a flash there. */
-  private showBeam(e: Extract<GameEvent, { type: 'beam' }>): void {
-    const look = BEAM_LOOK[e.weapon] ?? { width: 0.1, life: 0.1 };
-    const mine = e.owner === PLAYER;
-    const color = mine ? WEAPON_RGB[e.weapon] : this.colorOf(e.owner);
-    let sx = e.from.x;
-    let sy = e.from.y;
-    let sz = e.from.z;
-    if (mine) {
-      // From the gun in your hand, not from your eye.
-      this.muzzleFrom(sx, sy, sz, this.cmd.yaw, this.cmd.pitch, 1);
-      sx = muzzle.x;
-      sy = muzzle.y;
-      sz = muzzle.z;
-      if (this.state === 'playing') this.sfx.fire(e.weapon);
-    } else {
-      this.sfx.fire(e.weapon, e.from);
-    }
-    const fx = this.effects;
-    const ends = e.ends;
-    for (let i = 0; i + 2 < ends.length; i += 3) {
-      const x = ends[i];
-      const y = ends[i + 1];
-      const z = ends[i + 2];
-      if (e.weapon === W_SHOTGUN) {
-        const len = Math.hypot(x - sx, y - sy, z - sz);
-        if (len > 0.01 && this.pellets.length < 400) this.pellets.push({ x: sx, y: sy, z: sz, dx: (x - sx) / len, dy: (y - sy) / len, dz: (z - sz) / len, len, at: 0, color });
-        continue;
-      }
-      this.beams.add(sx, sy, sz, x, y, z, color, look.width, look.life);
-      fx.additive.spawn({ x, y, z, life: e.weapon === W_RAIL ? 0.35 : 0.12, size0: e.weapon === W_RAIL ? 1.6 : 0.6, size1: 0.1, color0: [color[0], color[1], color[2], 1] });
-    }
-    if (ends.length >= 3) {
-      fx.addLight(sx, sy, sz, color[0], color[1], color[2], e.weapon === W_LASER ? 3 : 6, e.weapon === W_RAIL ? 0.15 : 0.06);
-      if (e.weapon === W_RAIL) fx.addLight(ends[0], ends[1], ends[2], color[0] * 1.5, color[1] * 1.5, color[2] * 1.5, 7, 0.3);
-    }
-  }
-
-  /** The scatter gun's balls of light, on their way: drawn where they have got to, and a spark where each one stops. */
-  private updatePellets(dt: number): void {
-    const glows = this.effects.additive;
-    let n = 0;
-    for (const p of this.pellets) {
-      p.at += PELLET_SPEED * dt;
-      const c = p.color;
-      if (p.at >= p.len) {
-        glows.spawn({ x: p.x + p.dx * p.len, y: p.y + p.dy * p.len, z: p.z + p.dz * p.len, life: 0.14, size0: 0.7, size1: 0.1, color0: [c[0], c[1], c[2], 1] });
-        continue;
-      }
-      const x = p.x + p.dx * p.at;
-      const y = p.y + p.dy * p.at;
-      const z = p.z + p.dz * p.at;
-      glows.disc(x, y, z, 0.32, c[0], c[1], c[2], 1);
-      glows.sprite(x, y, z, 1.1, c[0], c[1], c[2], 0.55);
-      this.pellets[n++] = p;
-    }
-    this.pellets.length = n;
-  }
-
-  /**
-   * Something lying about in the Arena: a weapon (a spinning mark in its colour, ringed in the colour
-   * of its tier) or, for `weapon` -1, a medkit (white, ringed in green). Only those near enough to see.
-   */
-  private drawArenaPickup(x: number, y: number, z: number, weapon: number, tier: number, id: number): void {
-    const cam = this.gfx.camera.position;
-    const dist = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
-    if (dist > 260) return;
-    const glows = this.effects.additive;
-    const t = this.world.time;
-    const bob = y + 0.9 + Math.sin(t * 2.2 + id) * 0.25;
-    const core = weapon < 0 ? ([1, 1, 1] as const) : WEAPON_RGB[weapon];
-    const ring = weapon < 0 ? ([0.3, 1, 0.45] as const) : TIER_RGB[tier];
-    const pulse = 1 + Math.sin(t * 4 + id) * 0.1;
-    glows.sprite(x, bob, z, Math.max(3.2, dist * 0.012) * pulse, core[0], core[1], core[2], 0.5);
-    glows.poly(x, bob, z, Math.max(1.1, dist * 0.005), core[0], core[1], core[2], 1, weapon < 0 ? 1 : (weapon + 2) % 6);
-    glows.ring(x, bob, z, Math.max(2.2, dist * 0.008) * pulse, ring[0], ring[1], ring[2], 0.95);
-    // The better ones stand out from further off: a short pillar of their tier's colour.
-    if (tier > 0 && weapon >= 0) for (let k = 1; k <= 3 + tier * 3; k++) glows.sprite(x, bob + k * 2.2, z, 1.6, ring[0], ring[1], ring[2], 0.5 * (1 - k / (4 + tier * 3)));
-    if (dist < 60) this.effects.frameLight(x, y + 0.8, z, ring[0] * 0.6, ring[1] * 0.6, ring[2] * 0.6, 5);
-  }
-
   // --- frame loop -------------------------------------------------------------------------
 
   private readonly frame = (now: number): void => {
@@ -1329,7 +1106,7 @@ export class Game {
       let ticks = 0;
       while (this.acc >= TICK_DT && ticks < MAX_TICKS_PER_FRAME) {
         if (this.state === 'playing') {
-          input.buildCmd(this.cmd, TICK_DT, world.arena ? world.player : undefined);
+          input.buildCmd(this.cmd, TICK_DT);
         } else {
           // Behind the menu: let go of everything, and keep looking where you were.
           Object.assign(this.cmd, emptyCmd(), { ski: true, yaw: input.yaw, pitch: input.pitch });
@@ -1347,10 +1124,9 @@ export class Game {
       let ticks = 0;
       while (this.acc >= TICK_DT && ticks < MAX_TICKS_PER_FRAME) {
         if (this.state === 'playing') {
-          input.buildCmd(this.cmd, TICK_DT, world.arena ? world.player : undefined);
+          input.buildCmd(this.cmd, TICK_DT);
         } else {
           // Behind the start menu: stand still and look slowly around.
-          this.cmd.weapon = -1;
           input.yaw += TICK_DT * 0.045;
           this.cmd.forward = 0;
           this.cmd.right = 0;
@@ -1382,10 +1158,6 @@ export class Game {
     const glows = this.effects.additive;
     for (const pk of world.pickups) {
       if (!pk.active) continue;
-      if (pk.kind === 'weapon' || pk.kind === 'medkit') {
-        this.drawArenaPickup(pk.pos.x, pk.pos.y, pk.pos.z, pk.kind === 'medkit' ? -1 : (pk.weapon ?? 0), pk.tier ?? 0, pk.id);
-        continue;
-      }
       const x = pk.pos.x;
       const y = pk.prev.y + (pk.pos.y - pk.prev.y) * alpha;
       const z = pk.pos.z;
@@ -1404,8 +1176,6 @@ export class Game {
       this.effects.frameLight(x, y, z, r * 0.8, g * 0.8, b * 0.8, 14);
     }
     this.projectiles.update(alpha, fxDt, cam.position);
-    this.beams.update(fxDt);
-    this.updatePellets(fxDt);
     this.effects.update(fxDt, cam.position);
     if (this.state === 'playing') {
       this.hud.update(dt, world, cam, this.gfx.width, this.gfx.height);
@@ -1427,7 +1197,7 @@ export class Game {
     const speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
 
     // You are an orb of light too: it pools on the sand under you and fades as you climb.
-    const ground = world.arena ? world.floor(cam.position.x, cam.position.z, cam.position.y) : terrain.height(cam.position.x, cam.position.z);
+    const ground = terrain.height(cam.position.x, cam.position.z);
     const altitude = Math.max(0, cam.position.y - GLIDE_HOVER - ground);
     const pool = Math.max(0, 1 - altitude / 16);
     if (pool > 0) {
@@ -1436,7 +1206,7 @@ export class Game {
 
     if (running && dt > 0) {
       // Spray thrown up by skis, in proportion to distance covered.
-      if (p.skiing && speed > 6 && !world.arena) {
+      if (p.skiing && speed > 6) {
         this.sprayDebt += speed * dt * 0.55;
         while (this.sprayDebt >= 1) {
           this.sprayDebt -= 1;
@@ -1455,7 +1225,7 @@ export class Game {
         if (d > 450) continue;
         const c = this.targets.colorOf(t.id);
         const v = b.velocity;
-        if (b.skiing && !world.arena && Math.random() < dt * 40) effects.skiSpray(b.origin.x, b.origin.y, b.origin.z, v.x, v.y, v.z, c.r, c.g, c.b);
+        if (b.skiing && Math.random() < dt * 40) effects.skiSpray(b.origin.x, b.origin.y, b.origin.z, v.x, v.y, v.z, c.r, c.g, c.b);
         if (b.boosting && Math.random() < dt * 50) effects.boostExhaust(t.pos.x, t.pos.y - t.radius * 0.8, t.pos.z, v.x, v.y, v.z, c.r, c.g, c.b);
       }
     }
@@ -1501,14 +1271,8 @@ export class Game {
     // the mouse going everywhere, that read as the view not being steady.
     cam.rotation.set(input.pitch, input.yaw, 0);
 
-    // The field of view follows the setting; in the Arena, the right button narrows it.
-    const zoomed = world.arena && this.state === 'playing' && input.zoomHeld && world.player.alive && !world.player.down;
-    const goal = zoomed ? ZOOM : 1;
-    this.zoom += (goal - this.zoom) * Math.min(1, dt * 14);
-    if (Math.abs(this.zoom - goal) < 0.002) this.zoom = goal;
-    input.lookScale = this.zoom;
-    this.hud.root.classList.toggle('zoomed', this.zoom < 0.9);
-    this.fovV = (2 * Math.atan(Math.tan((quakeFovToVertical(this.settings.fov) * DEG) / 2) * this.zoom)) / DEG;
+    // The field of view follows the setting.
+    this.fovV = quakeFovToVertical(this.settings.fov);
     gfx.setVerticalFov(this.fovV);
     // Only the part of the ground the view can take in is drawn.
     this.ground.aim(input.yaw, input.pitch, this.fovV * DEG, cam.aspect);

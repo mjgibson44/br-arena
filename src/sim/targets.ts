@@ -8,11 +8,10 @@
 //              health, it goes after whoever the world tells it to (its
 //              `prey`), and in a battle royale it has lives to lose.
 
-import { arenaMove, floorHeight, placeOnFloor } from './arena';
 import { ENERGY_MAX, GLIDE_HOVER, KNOCKBACK_PER_POINT } from './constants';
 import { type GlideBody, type GlideEnv, type GlideInput, glideMove, placeOnTerrain } from './glide';
 import type { Rng } from './rng';
-import { NOBODY, type UserCmd, W_ORB, W_ROCKET, type WeaponId, startingArms } from './types';
+import { NOBODY, type UserCmd, W_ROCKET, type WeaponId } from './types';
 import { type Vec3, vcopy, vec3, vma, vset } from './vec';
 
 export type TargetKind = 'floater' | 'sentry' | 'skier';
@@ -118,13 +117,8 @@ export interface Target {
   /** What they are holding down, as of the latest word from them. */
   cmd: UserCmd | null;
   /** As for the player: time until each weapon may fire again, and when the burst is back. */
-  refire: number[];
+  refire: [number, number];
   burstAt: number;
-  /** Arena: the tier of each weapon it has (-1 for none), and which is in hand. */
-  arms: number[];
-  weapon: WeaponId;
-  /** Arena bot: seconds it has been getting nowhere. */
-  stuck: number;
 }
 
 export const TARGET_RESPAWN_DELAY = 1.6;
@@ -233,11 +227,8 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
     overheated: false,
     human: false,
     cmd: null,
-    refire: [0, 0, 0, 0, 0],
+    refire: [0, 0],
     burstAt: 0,
-    arms: startingArms(),
-    weapon: W_ORB,
-    stuck: 0,
   };
   if (def.kind === 'floater') {
     const p = samplePath(def.path!);
@@ -266,12 +257,12 @@ export function createTarget(id: number, def: TargetDef, rng: Rng, glide: GlideE
  * Pick somewhere new for a skier to head for, and when to think again: a
  * point near its prey if it is hunting, otherwise anywhere at all.
  */
-function pickGoal(t: Target, ctx: Pick<TargetCtx, 'rng' | 'safeRadius' | 'time'>, near = 1): void {
+function pickGoal(t: Target, ctx: Pick<TargetCtx, 'rng' | 'safeRadius' | 'time'>): void {
   const { rng } = ctx;
   const a = rng.range(0, Math.PI * 2);
   if (t.hunting) {
     // Not straight at them: somewhere on a ring around them, to pass by and come round again.
-    const r = rng.range(45, 120) * near;
+    const r = rng.range(45, 120);
     let x = t.preyX + Math.cos(a) * r;
     let z = t.preyZ + Math.sin(a) * r;
     const d = Math.hypot(x, z);
@@ -296,7 +287,7 @@ function pickGoal(t: Target, ctx: Pick<TargetCtx, 'rng' | 'safeRadius' | 'time'>
  * skier appears at (x, z) if that is given; otherwise at its home the first
  * time and somewhere in the middle of the map after that.
  */
-export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv, x?: number, z?: number, y = Infinity): void {
+export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv, x?: number, z?: number): void {
   const def = t.def;
   t.maxHealth = def.health;
   t.health = t.maxHealth;
@@ -319,7 +310,6 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv, 
       const b = t.body!;
       let sx = def.home!.x;
       let sz = def.home!.z;
-      if (glide.solids && x === undefined) y = def.home!.y + 1;
       if (x !== undefined && z !== undefined) {
         sx = x;
         sz = z;
@@ -329,12 +319,8 @@ export function placeTarget(t: Target, rng: Rng, time: number, glide: GlideEnv, 
         sx = Math.cos(a) * r;
         sz = Math.sin(a) * r;
       }
-      if (glide.solids) placeOnFloor(b, glide, sx, sz, y);
-      else placeOnTerrain(b, glide.terrain, sx, sz);
+      placeOnTerrain(b, glide.terrain, sx, sz);
       b.energy = ENERGY_MAX;
-      t.arms = startingArms();
-      t.weapon = W_ORB;
-      t.stuck = 0;
       b.energyDelay = 0;
       // It decides where to go on its first tick.
       vset(t.wander, sx, 0, sz);
@@ -475,66 +461,7 @@ export function updateTarget(t: Target, ctx: TargetCtx): void {
       updateSentry(t, ctx.dt, ctx.time);
       break;
     case 'skier':
-      if (ctx.glide.arena) updateRunner(t, ctx);
-      else updateSkier(t, ctx);
+      updateSkier(t, ctx);
       break;
   }
-}
-
-/** How far ahead an arena bot looks for something in its way, metres. */
-const RUNNER_LOOK = 6;
-
-/**
- * An arena bot: run for its goal, boost over whatever is in the
- * way, and weave a little while it is fighting. Crude, but it gets about.
- */
-function updateRunner(t: Target, ctx: TargetCtx): void {
-  const glide = ctx.glide;
-  const b = t.body!;
-  const o = b.origin;
-  const v = b.velocity;
-  const input = t.input;
-
-  let gx = t.wander.x - o.x;
-  let gz = t.wander.z - o.z;
-  let gd = Math.hypot(gx, gz);
-  const safe = ctx.safeRadius;
-  if (gd < (t.hunting ? 12 : 20) || ctx.time >= t.retargetAt || t.stuck > 1.5 || t.wander.x * t.wander.x + t.wander.z * t.wander.z > safe * safe) {
-    pickGoal(t, ctx, 0.35);
-    t.stuck = 0;
-    gx = t.wander.x - o.x;
-    gz = t.wander.z - o.z;
-    gd = Math.hypot(gx, gz) || 1;
-  }
-  if (t.seek) {
-    gx = t.seekX - o.x;
-    gz = t.seekZ - o.z;
-    gd = Math.hypot(gx, gz) || 1;
-  }
-  gx /= gd;
-  gz /= gd;
-  input.yaw = Math.atan2(-gx, -gz);
-  input.forward = 1;
-  // Fighting: weave from side to side, which makes it harder to hit.
-  input.right = t.hunting ? Math.sin(ctx.time * 1.7 + t.phase * 3) * 0.8 : 0;
-
-  // Something in the way, at about knee height? Over it.
-  const speed = Math.hypot(v.x, v.z);
-  const s = glide.solids!;
-  const kx = o.x + gx * RUNNER_LOOK;
-  const kz = o.z + gz * RUNNER_LOOK;
-  const ahead = s.blocked(o.x, o.y + 1, o.z, kx, o.y + 1, kz);
-  const climb = floorHeight(glide, t.seek ? t.seekX : t.wander.x, t.seek ? t.seekZ : t.wander.z) - o.y > 3 && gd < 30;
-  const falling = glide.terrain.sunk(o.x, o.z) > 0;
-  input.ski = false;
-  if (falling || ahead || climb || (!b.onGround && input.boost && v.y < 6)) {
-    input.boost = b.energy > (input.boost ? 4 : 30);
-  } else {
-    input.boost = false;
-  }
-  t.stuck = speed < 3 ? t.stuck + ctx.dt : 0;
-
-  arenaMove(b, input, ctx.dt, glide);
-  vset(t.pos, o.x, o.y + GLIDE_HOVER, o.z);
-  vcopy(t.vel, v);
 }

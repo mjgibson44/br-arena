@@ -1,4 +1,4 @@
-import { W_LASER, W_ORB, W_RAIL, W_ROCKET, W_SHOTGUN, type WeaponId } from './types';
+import { W_ORB, W_ROCKET, type WeaponId } from './types';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -42,18 +42,6 @@ export interface WeaponDef {
   drop: number;
   /** Signature colour for effects and UI. */
   color: number;
-  /**
-   * Arena weapons that hit the instant they are fired, along a straight
-   * line, out to `reach` metres and no further (`speed`, `drop`, `lifetime`
-   * and `inherit` mean nothing for these). `pellets` rays at once, spread
-   * over a cone `spread` radians across.
-   */
-  hitscan?: boolean;
-  reach?: number;
-  pellets?: number;
-  spread?: number;
-  /** A short name for the weapon bar. */
-  short: string;
 }
 
 /** Damage has finished falling off at this many times a weapon's full-damage range. */
@@ -95,7 +83,6 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     minDamage: 0.4,
     drop: 18,
     color: 0xff7a2a,
-    short: 'Blast',
   },
   {
     // Rapid stream of small, quick orbs that fall away fast: rewards tracking, up close.
@@ -117,83 +104,5 @@ export const WEAPONS: readonly Readonly<WeaponDef>[] = [
     // (It falls away fast: on line up close, well under it by the middle distance.)
     drop: 40,
     color: 0x3fe8ff,
-    short: 'Repeater',
-  },
-  {
-    // Arena: a lance of light that is there the moment you fire, dead
-    // straight, as far as you can see. Slow to fire again: every shot counts.
-    // (A hit is worth what a blast orb's direct hit is, at its best.)
-    id: W_RAIL,
-    name: 'Rail Lance',
-    refire: 1.4,
-    speed: 0,
-    damage: 66,
-    splashDamage: 0,
-    splashRadius: 0,
-    splashMin: 0,
-    knock: 1.2,
-    hitRadius: 0,
-    lifetime: 0,
-    inherit: 0,
-    range: 400,
-    minDamage: 1,
-    drop: 0,
-    color: 0xff4f8b,
-    hitscan: true,
-    reach: 900,
-    pellets: 1,
-    spread: 0,
-    short: 'Rail',
-  },
-  {
-    // Arena: a blast of pellets that land at once. All of them, up close,
-    // are a blast orb's direct hit; across a room, a scratch.
-    id: W_SHOTGUN,
-    name: 'Scatter Gun',
-    refire: 0.95,
-    speed: 0,
-    damage: 6,
-    splashDamage: 0,
-    splashRadius: 0,
-    splashMin: 0,
-    knock: 1.4,
-    hitRadius: 0,
-    lifetime: 0,
-    inherit: 0,
-    range: 14,
-    minDamage: 0.15,
-    drop: 0,
-    color: 0xffe066,
-    hitscan: true,
-    reach: 80,
-    pellets: 11,
-    spread: 0.14,
-    short: 'Scatter',
-  },
-  {
-    // Arena: a steady beam, like a lightning gun: hold it on them. It
-    // reaches only so far, and not a metre further. (Held on, it does what
-    // the repeater does when every orb hits, and no more.)
-    id: W_LASER,
-    name: 'Arc Beam',
-    refire: 0.05,
-    speed: 0,
-    damage: 5,
-    splashDamage: 0,
-    splashRadius: 0,
-    splashMin: 0,
-    knock: 0.5,
-    hitRadius: 0,
-    lifetime: 0,
-    inherit: 0,
-    range: 34,
-    minDamage: 1,
-    drop: 0,
-    color: 0x9dff5a,
-    hitscan: true,
-    reach: 34,
-    pellets: 1,
-    spread: 0,
-    short: 'Arc',
   },
 ];

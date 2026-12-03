@@ -5,10 +5,6 @@ skiing and boosting across a vast pit of sand mountains at dusk, firing balls of
 There are three ways to play it: an open **deathmatch** arena to practise in, a **solo royale** against bots
 in which the ground itself falls away until one player is left, and a **team royale** and **duos**, the same in teams of three and of two.
 
-Every mode can be played in either of two styles: **The Pit**, the open dunes where speed comes from skiing
-downhill, or the **Arena**, built levels of buildings, halls and bridges where speed comes from running, with five weapons to
-find (see [The Arena style](#the-arena-style)).
-
 ![A battle royale mid-match: the glowing line on the far dunes is the edge of what is left](docs/battle-royale.jpg)
 
 Built with [three.js](https://threejs.org/), TypeScript and Vite. No art or audio assets: everything you see is
@@ -54,17 +50,6 @@ each frame, and the resolution in use.
 | `Enter` | New match, once a battle royale is over for you |
 | `Esc`, `P` | Pause menu: resume, restart, settings, leave |
 
-In the **Arena** style some of these change:
-
-| Input | Action |
-| --- | --- |
-| `Space`, `Shift` | Jetpack and burst, as in the Pit (there is no ski key: you run) |
-| Left click | Fire the weapon in hand |
-| Right click (hold) | Zoom in (the mouse turns the view less while zoomed) |
-| `1` – `5` | Repeater, Scatter Gun, Arc Beam, Blast Orb, Rail Lance (if you carry it) |
-| Mouse wheel | The next or previous weapon you carry |
-| `Q` | The weapon you had before |
-
 ## The arena
 
 The Dune Sea is a bowl 1.8 km from rim to rim. Its floor is sand mountains: within a couple of hundred metres
@@ -74,50 +59,6 @@ them, so the whole arena is one enormous half-pipe that hands your speed back. P
 
 It looks like almost nothing on purpose: smooth sand with no texture beyond a faint ripple near your feet, a
 plain dusk sky, long shadows. The only bright things are lights, and everything that matters is one.
-
-## The Arena style
-
-Pick **Arena** under *Style* in Single player, or when creating a game online. Its maps are built of plain,
-flat-coloured blocks: buildings of several floors (6 m each) with doorways, windows, a ramp up from each floor to
-the next and a roof to stand on, long halls to run through, bridges between buildings, pillars and walls, lit by
-the same low sun as the dunes and casting long shadows across a floor ruled with a faint grid. No two blocks
-overlap.
-
-- **Foundry** (deathmatch) is a walled, four-way symmetric yard 200 m across. A tower five floors high stands in
-  the middle; bridges run from its third floor to a three-floor hall in the middle of each side, and from each
-  hall's roof on to the four-floor buildings in the corners. Below them are courtyards and streets.
-- **Citadel** (solo royale, duos, team royale) is an open field 840 m across (half as big again for teams) with
-  a fort in the middle (a keep six floors high, with a wing on each side reached by a bridge, and bastions
-  between) and dozens of towers, houses, halls, pairs of towers joined by bridges, covered passages, platforms
-  and walls round it, each on ground levelled for it. The ground falls away from the outside in, as in the Pit,
-  and each building goes down with it, all of a piece.
-
-**Movement.** Speed comes from running, not from slopes. Holding a direction gets you to a run (17 m/s) at once,
-and keeping going builds that up to 30 m/s over about three seconds; a hard turn costs some of it, and letting
-go stops you. Steps and low ledges are walked up, and you can air-strafe as in the Pit. The controls are the
-Pit's: `Space` is the jetpack (the same energy, the same lift) and `Shift` the burst.
-
-**Weapons.** Everyone starts with the Pulse Repeater. The rest are found lying about the map, and everything you
-pick up is yours until you are shot down (there is no ammunition). On going down you drop whatever was in your
-hand, and start again with the repeater.
-
-| Weapon | Kind | Notes |
-| --- | --- | --- |
-| Pulse Repeater | Projectile | As in the Pit, overheats if held too long |
-| Blast Orb | Projectile, splash | As in the Pit |
-| Rail Lance | Instant (hitscan) | No arc, no travel time: 66 damage (a Blast Orb's direct hit) at any range, 1.4 s between shots |
-| Scatter Gun | Instant, a blast of 11 balls | Close range: up to 66 damage point blank, little beyond 30 m |
-| Arc Beam | Instant, continuous | Twenty hits a second while held (100 damage a second, the repeater's), out to 34 m and no further |
-
-At Common tier (everything in a deathmatch) no weapon does more damage than the Pit's: the repeater and the
-blast orb are exactly as in the Pit, and the new ones are held to them.
-
-In the battle royales weapons come in three **tiers**, Common, Rare and Epic (grey, blue and purple), doing 1x,
-1.2x and 1.45x damage. A weapon spot holds a random weapon of a random tier, the better tiers rarer, and is not
-refilled. A weapon is only picked up if it is better than what you carry of that kind. In the **deathmatch**
-every weapon is Common and always found in the same place, back 15 seconds after it is taken; and instead of
-drops from the sky there are **medkits** (+50 health, up to your maximum) in fixed places, back 20 seconds
-after they are taken.
 
 ## Movement
 
@@ -306,8 +247,8 @@ Everybody opens `http://<that machine>:8080` and opens the **Multiplayer** tab:
 - **Games**: the server's list, which updates by itself every couple of seconds: each with its name, the kind
   of game, the bots, who is running it, how many are in it out of six, and whether it is still in its lobby or
   being played. **Join** puts you in it.
-- **Create game** opens a form: a name (or leave it blank, and it is called after you), the style (The Pit or
-  Arena), the mode (Deathmatch, Solo Royale, Duos or Team Royale) and the bots (Regular, Hard or Off). **Create game** puts you in its
+- **Create game** opens a form: a name (or leave it blank, and it is called after you), the mode (Deathmatch,
+  Solo Royale, Duos or Team Royale) and the bots (Regular, Hard or Off). **Create game** puts you in its
   lobby, and it is in everyone's list.
 
 The lobby names the game and everyone in it, says where things stand, and has **Leave** on it.
@@ -389,15 +330,11 @@ src/
   sim/        The game simulation. No DOM, no three.js, no wall-clock time.
     terrain.ts     Heightfield: smooth sampling, normals, ray casts, the noise the dunes are made from
     glide.ts       Movement: skiing, boosting, the arena's edge and roof
-    arena.ts       The Arena style's movement: running and boosting among blocks
-    solids.ts      The Arena's blocks (boxes and ramps): sweeping a point or a player's box against them
     world.ts       Weapons, projectiles, damage, health, lives, bot fire control; advances everything one tick
     zone.ts        Battle royale: how fast the ground falls away
     targets.ts     Target behaviours, including how the skier bots ski, hunt and keep off doomed ground
     aim.ts         Leading a moving target
-    maps/          duneSea.ts: the shape of the dunes and what is in them, for either mode;
-                   arena.ts: the Arena's maps, Foundry and Citadel
-                   build.ts: what they are built from: walls with doors and windows, floors, buildings, bridges
+    maps/          duneSea.ts: the shape of the dunes and what is in them, for either mode
   render/     three.js presentation: the ground mesh and its baked lighting, sky, shots, effects, and the
               controller that picks the resolution
   audio/      Synthesised sound effects and the wind / ski / booster layers

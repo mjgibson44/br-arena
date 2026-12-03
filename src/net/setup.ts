@@ -3,10 +3,9 @@
 
 import { ENERGY_MAX } from '../sim/constants';
 import type { MapData } from '../sim/mapdef';
-import { buildArena } from '../sim/maps/arena';
 import { buildDuneSea } from '../sim/maps/duneSea';
 import type { Heightfield } from '../sim/terrain';
-import { type GameMode, type GameStyle, teamGame } from '../sim/types';
+import { type GameMode, teamGame } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Tuning } from '../ui/settings';
 
@@ -51,16 +50,15 @@ export function applyTuning(world: World, t: Tuning): void {
 /**
  * The map an online match is played on: this kind of game, on this ground, with this many skiers
  * besides the first player. `fill`: they are bots until a person takes one over; otherwise they
- * are seats for people and nothing else is about. The Arena's maps make their own ground, and
- * `terrain` is only the Pit's.
+ * are seats for people and nothing else is about.
  */
-export function netMap(mode: GameMode, terrain: Heightfield, bots: number, fill: boolean, style: GameStyle = 'pit'): MapData {
+export function netMap(mode: GameMode, terrain: Heightfield, bots: number, fill: boolean): MapData {
   if (mode !== 'deathmatch') {
-    const map = style === 'arena' ? buildArena(mode, bots) : buildDuneSea(mode, terrain, bots);
+    const map = buildDuneSea(mode, terrain, bots);
     // (A team game with nobody but the people: a seat for each of them, in whole teams, and no more.)
     return fill || !teamGame(mode) ? map : { ...map, targets: map.targets.slice(0, bots) };
   }
-  const map = style === 'arena' ? buildArena('deathmatch', bots) : buildDuneSea('deathmatch', terrain);
+  const map = buildDuneSea('deathmatch', terrain);
   if (fill) return map;
   // Just the people: no bots, and nothing drifting about to shoot at either.
   return { ...map, targets: map.targets.filter((t) => t.kind === 'skier').slice(0, bots) };

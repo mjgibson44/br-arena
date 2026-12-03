@@ -1,7 +1,6 @@
-import type { BlockDef } from './solids';
 import type { TargetDef } from './targets';
 import type { Heightfield } from './terrain';
-import type { SpawnPoint, WeaponId } from './types';
+import type { SpawnPoint } from './types';
 import type { Vec3 } from './vec';
 
 export type RGB = [number, number, number];
@@ -13,24 +12,6 @@ export interface Beacon {
   color: RGB;
   height: number;
   radius: number;
-}
-
-/** Arena: a place a weapon lies. In a deathmatch it is always this weapon; in a battle royale, any, of any tier. */
-export interface WeaponSpot {
-  pos: Vec3;
-  weapon: WeaponId;
-}
-
-/** What makes a map an arena rather than the pit. */
-export interface ArenaData {
-  blocks: BlockDef[];
-  weapons: WeaponSpot[];
-  /** Deathmatch: where medkits stand. */
-  medkits: Vec3[];
-  /** The colours blocks are drawn in, by their `tone`. */
-  tones: RGB[];
-  /** The colour of the floor. */
-  floor: RGB;
 }
 
 export interface MapData {
@@ -61,9 +42,6 @@ export interface MapData {
     /** How front-loaded the closing is (see Zone.curve; steady, if left out). */
     curve?: number;
   };
-
-  /** Present on an arena map: its blocks, and where things lie to be picked up. */
-  arena?: ArenaData;
 
   // --- lighting and look (consumed by the renderer; the simulation ignores these) ---
   /** Unit vector pointing towards the sun. */

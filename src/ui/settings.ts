@@ -1,7 +1,7 @@
 // Player-adjustable options, persisted in localStorage.
 
 import { cleanName } from '../net/protocol';
-import type { GameMode, GameStyle } from '../sim/types';
+import type { GameMode } from '../sim/types';
 
 export type CrosshairStyle = 'cross' | 'dot' | 'circle';
 
@@ -100,9 +100,8 @@ export const SETTING_RANGE = {
 } as const satisfies Record<string, Range>;
 
 export interface Settings {
-  /** Which game the Play button starts, and where: the Pit or the Arena. */
+  /** Which game the Play button starts. */
   mode: GameMode;
-  style: GameStyle;
   /** Quake-style: degrees turned = mouse counts x 0.022 x sensitivity. */
   sensitivity: number;
   invertY: boolean;
@@ -130,7 +129,6 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: 'deathmatch',
-  style: 'pit',
   sensitivity: 2.2,
   invertY: false,
   fov: 100,
@@ -189,7 +187,6 @@ export function loadSettings(): Settings {
   for (const k of Object.keys(SETTING_RANGE) as (keyof typeof SETTING_RANGE)[]) s[k] = clamp(s[k], SETTING_RANGE[k]);
   if (!['cross', 'dot', 'circle'].includes(s.crosshairStyle)) s.crosshairStyle = DEFAULT_SETTINGS.crosshairStyle;
   if (s.mode !== 'deathmatch' && s.mode !== 'royale' && s.mode !== 'teams' && s.mode !== 'duos') s.mode = DEFAULT_SETTINGS.mode;
-  if (s.style !== 'pit' && s.style !== 'arena') s.style = DEFAULT_SETTINGS.style;
   s.name = cleanName(s.name);
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = DEFAULT_SETTINGS.crosshairColor;
   return s;

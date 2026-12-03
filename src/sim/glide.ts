@@ -14,8 +14,7 @@
 // the surface; if not it is airborne. Leaving the ground over a crest and
 // sticking through a dip both fall out of that single test.
 
-import { type ArenaTuning, ENERGY_MAX, type GlideTuning, MIN_WALK_NORMAL } from './constants';
-import type { Solids } from './solids';
+import { ENERGY_MAX, type GlideTuning, MIN_WALK_NORMAL } from './constants';
 import type { Heightfield, SurfaceSample } from './terrain';
 import type { GameEvent } from './types';
 import type { Vec3 } from './vec';
@@ -59,9 +58,6 @@ export interface GlideEnv {
   ceiling: number;
   /** Receives 'land' events. Omit for bodies nobody needs to hear about. */
   emit?: (e: GameEvent) => void;
-  /** An arena: the blocks standing on the ground, and how running there goes (see arena.ts). */
-  solids?: Solids;
-  arena?: ArenaTuning;
 }
 
 /** Below this speed, friction brings a walking body to a dead stop. */

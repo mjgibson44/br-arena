@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { type Human, Room } from '../server/room';
 import { NetClient } from '../src/net/client';
-import { type ClientMsg, type NetMode, type ServerMsg, packCmd, unpackCmd } from '../src/net/protocol';
+import type { ClientMsg, NetMode, ServerMsg } from '../src/net/protocol';
 import { applyTuning, netMap } from '../src/net/setup';
 import { GLIDE_HOVER, TICK_DT } from '../src/sim/constants';
 import { TEAMS_SCALE, buildTerrain } from '../src/sim/maps/duneSea';
 import type { Heightfield } from '../src/sim/terrain';
-import { type GameEvent, type GameStyle, PLAYER, type UserCmd, W_ORB, W_RAIL, W_SHOTGUN, emptyCmd } from '../src/sim/types';
+import { type GameEvent, PLAYER, type UserCmd, emptyCmd } from '../src/sim/types';
 import { World } from '../src/sim/world';
 import { DEFAULT_TUNING } from '../src/ui/settings';
 
@@ -34,7 +34,7 @@ export class Seat {
     if (msg.t === 'wait') this.waiting = msg.n;
     else if (msg.t === 'who') this.net.setWho(msg.who);
     else if (msg.t === 'start') {
-      this.world = new World(netMap(msg.mode, terrainFor(msg.mode), msg.bots, msg.fill, msg.style), msg.seed);
+      this.world = new World(netMap(msg.mode, terrainFor(msg.mode), msg.bots, msg.fill), msg.seed);
       applyTuning(this.world, DEFAULT_TUNING);
       this.world.events.length = 0;
       this.slot = msg.slot;
@@ -69,10 +69,8 @@ export class Table {
     bots = 0,
     count = 2,
     gather = 0,
-    style: GameStyle = 'pit',
   ) {
     this.room = new Room(mode, terrainFor(mode), undefined, () => seed, () => this.time);
-    this.room.style = style;
     this.room.gather = gather;
     if (bots) this.room.fill = false;
     for (let i = 0; i < count; i++) this.sit();
@@ -499,177 +497,5 @@ describe('an online match', () => {
     expect(over(b)).toMatchObject({ won: false, place: 2 });
     expect(b.world!.player.alive).toBe(false);
     expect(a.world!.over).toBe(true);
-  });
-});
-
-describe('an online match in the Arena', () => {
-  /** Two people in an Arena deathmatch with no bots, a little lag between them and the server. */
-  function arena(lag = 0.05): Table {
-    const table = new Table('deathmatch', lag, 4242, 1, 2, 0, 'arena');
-    table.run(0.5);
-    table.room.world!.botsShoot = false;
-    return table;
-  }
-
-  it('says which weapon is wanted in each command, and nothing when none is', () => {
-    const cmd = emptyCmd();
-    const out = emptyCmd();
-    expect(unpackCmd(packCmd(1, cmd), out)).toBe(1);
-    expect(out.weapon).toBe(-1);
-    for (const w of [0, 1, 2, 3, 4]) {
-      cmd.weapon = w;
-      cmd.attack = true;
-      unpackCmd(packCmd(2, cmd), out);
-      expect(out.weapon).toBe(w);
-      expect(out.attack).toBe(true);
-    }
-    // (Nonsense from the wire is no weapon at all.)
-    unpackCmd([3, 0, 0, 7 << 5, 0, 0], out);
-    expect(out.weapon).toBe(-1);
-  });
-
-  it('builds the same Arena at both ends, and keeps your own running and jetting ahead of the news', () => {
-    const table = arena();
-    const [a, b] = table.seats;
-    const w = table.room.world!;
-    expect(w.arena).toBe(true);
-    for (const s of table.seats) {
-      expect(s.world!.arena).toBe(true);
-      expect(s.world!.map.name).toBe(w.map.name);
-      expect(s.world!.solids!.count).toBe(w.solids!.count);
-    }
-    let n = 0;
-    const drive = (): void => {
-      n++;
-      // Run about the place, bursting now and then, boosting in spells.
-      a.cmd.forward = 1;
-      a.cmd.yaw = Math.sin(n / 260) * 2;
-      a.cmd.burst = n % 300 < 10;
-      a.cmd.boost = n % 700 < 90;
-      b.cmd.forward = 1;
-      b.cmd.right = n % 500 < 250 ? 1 : -1;
-      b.cmd.yaw = 1 + n / 400;
-      b.cmd.boost = n % 410 < 40;
-    };
-    table.run(1, drive);
-    for (const s of table.seats) s.net.worstError = 0;
-    const start = { x: a.world!.player.origin.x, z: a.world!.player.origin.z };
-    table.run(6, drive);
-    for (const s of table.seats) expect(s.net.worstError).toBeLessThan(0.02);
-    expect(Math.hypot(a.world!.player.origin.x - start.x, a.world!.player.origin.z - start.z)).toBeGreaterThan(20);
-  });
-
-  it('tells each person what they carry, and changes weapons when they ask', () => {
-    const table = arena();
-    const [a, b] = table.seats;
-    const w = table.room.world!;
-    // The server gives them a few.
-    w.player.arms = [-1, 0, 2, 1, -1];
-    w.targets[b.slot].arms = [0, 0, -1, -1, 1];
-    table.run(0.3);
-    expect(a.world!.player.arms).toEqual([-1, 0, 2, 1, -1]);
-    expect(b.world!.player.arms).toEqual([0, 0, -1, -1, 1]);
-    expect(a.world!.player.weapon).toBe(W_ORB);
-    // Asking for one they carry: at once here, and at the server once it hears.
-    a.cmd.weapon = W_RAIL;
-    table.run(TICK_DT);
-    a.cmd.weapon = -1;
-    expect(a.world!.player.weapon).toBe(W_RAIL);
-    table.run(0.3);
-    expect(w.player.weapon).toBe(W_RAIL);
-    expect(a.world!.player.weapon).toBe(W_RAIL);
-    // One they do not: nothing happens anywhere.
-    b.cmd.weapon = W_RAIL;
-    table.run(TICK_DT);
-    b.cmd.weapon = -1;
-    table.run(0.3);
-    expect(w.targets[b.slot].weapon).toBe(W_ORB);
-    expect(b.world!.player.weapon).toBe(W_ORB);
-  });
-
-  it('lets them shoot each other with an instant weapon, each seeing the beam', () => {
-    const table = arena();
-    const [a, b] = table.seats;
-    const w = table.room.world!;
-    const guest = w.targets[b.slot];
-    // Somewhere they can see each other.
-    let spot: { x: number; z: number } | null = null;
-    for (let x = -80; x <= 80 && !spot; x += 4) {
-      for (let z = -80; z <= 80 && !spot; z += 4) {
-        const y = w.floor(x, z, 1);
-        if (Math.abs(y) > 0.5 || Math.abs(w.floor(x + 20, z, 1)) > 0.5) continue;
-        if (w.solids!.inside(x, y + 1, z) || w.solids!.inside(x + 20, y + 1, z)) continue;
-        if (!w.blocked(x, y + 2, z, x + 20, y + 2, z)) spot = { x, z };
-      }
-    }
-    expect(spot).not.toBeNull();
-    const { x, z } = spot!;
-    const put = (): void => {
-      w.player.origin.x = x;
-      w.player.origin.z = z;
-      w.player.origin.y = w.floor(x, z, 1);
-      w.player.velocity.x = w.player.velocity.y = w.player.velocity.z = 0;
-      const body = guest.body!;
-      body.origin.x = x + 20;
-      body.origin.z = z;
-      body.origin.y = w.floor(x + 20, z, 1);
-      body.velocity.x = body.velocity.y = body.velocity.z = 0;
-      guest.pos.x = body.origin.x;
-      guest.pos.y = body.origin.y + GLIDE_HOVER;
-      guest.pos.z = body.origin.z;
-    };
-    w.player.arms = [-1, 0, -1, 0, -1];
-    put();
-    table.run(0.4);
-    a.cmd.weapon = W_SHOTGUN;
-    table.run(TICK_DT);
-    a.cmd.weapon = -1;
-    table.run(0.5);
-    put();
-    table.run(0.3);
-    a.seen.length = 0;
-    b.seen.length = 0;
-    const before = guest.health;
-    aim(a.cmd, { x: w.player.origin.x, y: w.player.origin.y + GLIDE_HOVER, z: w.player.origin.z }, guest.pos);
-    a.cmd.attack = true;
-    table.run(TICK_DT * 2);
-    a.cmd.attack = false;
-    table.run(0.5);
-    expect(guest.health).toBeLessThan(before);
-    // The shooter drew their own beam the moment they fired, and was told of the hit.
-    expect(a.seen.filter((e) => e.type === 'beam' && e.owner === PLAYER && e.weapon === W_SHOTGUN).length).toBe(1);
-    expect(a.seen.some((e) => e.type === 'hit' && e.attacker === PLAYER && e.weapon === W_SHOTGUN)).toBe(true);
-    // The one shot at saw it come from the shooter, and was hurt by it.
-    expect(b.seen.filter((e) => e.type === 'beam' && e.owner === b.net.rival).length).toBe(1);
-    expect(b.seen.some((e) => e.type === 'playerDamage' && e.weapon === W_SHOTGUN)).toBe(true);
-  });
-
-  it('shows everyone the weapons and medkits lying about', () => {
-    const table = arena();
-    const w = table.room.world!;
-    table.run(0.3);
-    for (const s of table.seats) {
-      const here = s.world!.pickups.filter((p) => p.active);
-      const there = w.pickups.filter((p) => p.active);
-      expect(here.length).toBe(there.length);
-      for (const pk of there) {
-        const mine = here.find((q) => q.id === pk.id)!;
-        expect(mine.kind).toBe(pk.kind);
-        expect(mine.weapon).toBe(pk.weapon);
-        expect(mine.tier).toBe(pk.tier);
-      }
-      expect(here.some((p) => p.kind === 'medkit')).toBe(true);
-      expect(here.some((p) => p.kind === 'weapon')).toBe(true);
-    }
-  });
-
-  it('lets anyone join a deathmatch in the Arena while it is being played', () => {
-    const table = arena();
-    table.run(1);
-    const late = table.sit();
-    table.run(0.5);
-    expect(late.world).not.toBeNull();
-    expect(late.world!.arena).toBe(true);
-    expect(table.room.world!.targets[late.slot].human).toBe(true);
   });
 });
