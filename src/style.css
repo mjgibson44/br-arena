@@ -589,40 +589,220 @@ body {
 
 /* ------------------------------------------------- HUD: battle royale */
 
+/* The kill feed: who got whom, and with what. Each line is a slanted plate of
+   dark glass that slams in from the right, catches a sweep of light, and
+   slides away again after a few seconds. */
 .feed {
   position: absolute;
-  right: calc(22px + env(safe-area-inset-right, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
   top: calc(46px + env(safe-area-inset-top, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
-  font-size: 12px;
-  letter-spacing: 0.03em;
+  gap: 5px;
+  font-size: 13px;
+  /* (The plates are clipped to their slant, which would clip a box-shadow: the shadow goes on all of them at once.) */
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
 }
-.feed-line {
-  padding: 3px 9px;
+.kf {
+  --edge: rgba(255, 255, 255, 0.28);
+  --plate: rgba(12, 14, 20, 0.8);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 18px 5px 20px;
   color: #c3cad6;
-  background: rgba(14, 16, 22, 0.5);
-  border-radius: 4px;
-  animation: feed-fade 7s linear forwards;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: linear-gradient(90deg, transparent 0, var(--plate) 22px);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  overflow: hidden;
+  transform-origin: right center;
+  animation:
+    kf-in 0.38s cubic-bezier(0.2, 1.45, 0.4, 1) both,
+    kf-out 0.55s ease-in 6.4s forwards;
 }
-.feed-line.you {
-  color: #9dffa8;
+/* A bright stripe along the leading slant. */
+.kf::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 17px;
+  background: var(--edge);
+  clip-path: polygon(12px 0, 17px 0, 5px 100%, 0 100%);
 }
-.feed-line.me {
-  color: #ff8d80;
+/* The sweep of light across it as it lands. */
+.kf::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%);
+  transform: translateX(-110%);
+  animation: kf-sweep 0.65s ease-out 0.1s forwards;
+  pointer-events: none;
 }
-.feed-line.out {
+.kf.you {
+  --edge: #9dffa8;
+  --plate: rgba(22, 58, 34, 0.86);
+}
+.kf.me {
+  --edge: #ff8d80;
+  --plate: rgba(70, 20, 22, 0.86);
+}
+.kf.out:not(.you):not(.me) {
+  --edge: #ffd34d;
+}
+.kf.you::after {
+  background: linear-gradient(100deg, transparent 30%, rgba(157, 255, 168, 0.7) 50%, transparent 70%);
+}
+.kf.me::after {
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 141, 128, 0.7) 50%, transparent 70%);
+}
+.kf-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-shadow:
+    0 0 10px currentColor,
+    0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.kf-name .kf-shape {
+  display: inline-flex;
+  filter: drop-shadow(0 0 3px currentColor);
+}
+.kf-shape svg {
+  width: 10px;
+  height: 10px;
+}
+/* The one it happened to goes dim once it is all over for them. */
+.kf.out .kf-name.victim {
+  opacity: 0.72;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  text-decoration-color: rgba(255, 211, 77, 0.85);
+}
+.kf-how {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  animation: kf-icon 0.5s cubic-bezier(0.2, 1.9, 0.4, 1) 0.08s both;
+}
+.kf-icon {
+  display: inline-flex;
+}
+.kf-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.kf-icon.blast {
+  color: var(--rocket);
+  filter: drop-shadow(0 0 5px rgba(255, 122, 42, 0.9));
+}
+.kf-icon.pulse {
+  color: var(--orb);
+  filter: drop-shadow(0 0 5px rgba(63, 232, 255, 0.9));
+}
+.kf-icon.edge {
+  color: #ffd34d;
+  filter: drop-shadow(0 0 4px rgba(255, 211, 77, 0.8));
+}
+.kf-icon.edge svg {
+  width: 16px;
+  height: 16px;
+}
+.kf-tag {
+  padding: 1px 6px 1px 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #1c1505;
+  background: #ffd34d;
+  border-radius: 2px;
+  box-shadow: 0 0 10px rgba(255, 211, 77, 0.6);
+  animation: kf-tag 0.9s ease-out 0.25s both;
+}
+.kf-tag.kf-self {
+  color: #c3cad6;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+/* News that is not a kill: picked up, a team went down. */
+.kf-text {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.kf-text.out .kf-words {
   color: #ffe27a;
 }
-@keyframes feed-fade {
-  0%,
-  80% {
+.kf-text.you .kf-words {
+  color: #9dffa8;
+}
+.kf-text.me .kf-words {
+  color: #ff8d80;
+}
+@keyframes kf-in {
+  0% {
+    opacity: 0;
+    transform: translateX(70px) skewX(-14deg) scaleX(1.15);
+  }
+  55% {
     opacity: 1;
+    transform: translateX(-7px) skewX(3deg) scaleX(0.98);
   }
   100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-out {
+  to {
     opacity: 0;
+    transform: translateX(40px);
+  }
+}
+@keyframes kf-sweep {
+  to {
+    transform: translateX(110%);
+  }
+}
+@keyframes kf-icon {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-30deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-tag {
+  0% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  45% {
+    box-shadow: 0 0 18px rgba(255, 211, 77, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kf,
+  .kf::after,
+  .kf-how,
+  .kf-tag {
+    animation: kf-out 0.55s ease-in 6.4s forwards;
+  }
+  .kf::after {
+    display: none;
   }
 }
 
