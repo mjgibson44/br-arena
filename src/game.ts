@@ -181,12 +181,6 @@ export class Game {
     this.menu = new Menu(ui, this.settings, {
       onPlay: () => void this.play(),
       onChange: () => this.applySettings(),
-      onRespawn: () => {
-        if (this.world.royale) return;
-        this.world.respawnPlayer(this.nextSpawn++);
-        this.drainEvents();
-        this.menu.setNote('Moved to a spawn point.');
-      },
       onNewMatch: () => {
         if (this.online === 'playing') this.net?.again();
         else this.wantNewMatch = true;
@@ -311,23 +305,19 @@ export class Game {
     this.redraw();
   }
 
-  /** Hand the current match the numbers from the Tuning tab. */
+  /** Hand the current match the gameplay numbers, and say how the bots play. */
   private applyTuning(): void {
-    const s = this.settings;
-    const t = s.tuning;
     const world = this.world;
+    applyTuning(world, DEFAULT_TUNING);
     if (this.online === 'playing') {
-      // Online, the numbers are the server's, and the same for everybody.
-      applyTuning(world, DEFAULT_TUNING);
+      // Online, the bots are the server's.
       world.botsShoot = true;
       world.botHard = false;
       return;
     }
-    applyTuning(world, t);
-    // Nobody shoots at the view behind the start menu. In a battle royale
-    // everybody shoots, whatever the deathmatch's practice setting says.
-    world.botsShoot = (s.botsShoot || world.royale) && !this.attract;
-    world.botHard = s.hardBots;
+    // Nobody shoots at the view behind the start menu.
+    world.botsShoot = !this.attract;
+    world.botHard = this.settings.hardBots;
   }
 
   /** The fraction of full resolution to draw at right now. */
@@ -454,7 +444,7 @@ export class Game {
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
     const big = teamGame(mode);
-    const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots, net.fill) : royale ? buildDuneSea(mode, this.baseMap.terrain, this.settings.tuning.royaleBots) : this.baseMap;
+    const map = net ? netMap(mode, (big ? this.teamsMap : this.baseMap).terrain, net.bots, net.fill) : royale ? buildDuneSea(mode, this.baseMap.terrain, DEFAULT_TUNING.royaleBots) : this.baseMap;
     // Draw the ground this match is on.
     useTerrainSet(this.groundUniforms, big ? this.teamsSet : this.baseSet);
     this.baseBeacons.visible = !big;

@@ -48,7 +48,7 @@ each frame, and the resolution in use.
 | Right click (hold) | Pulse Repeater |
 | `K` | Respawn (deathmatch) |
 | `Enter` | New match, once a battle royale is over for you |
-| `Esc`, `P` | Menu, mode, settings and tuning |
+| `Esc`, `P` | Pause menu: resume, restart, settings, leave |
 
 ## The arena
 
@@ -180,13 +180,12 @@ fire about twice as much, and miss by about a third as much (in a two-minute tes
 still they landed three times as many hits). Their repeaters overheat just as yours does.
 
 Their shots are in their own colours. Being shot down puts you at
-another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. The **Tuning** tab has a switch
-to turn the shooting off, and sliders for the bots' aim and damage.
+another spawn point, five seconds later. Nobody is fired on for the first moments after appearing. Single player has two bot difficulties,
+Regular and Hard.
 
 ## Battle royale
 
-Pick **Solo Royale** on the home page. There are no drifters or sentries here: only you and nine bots
-(the number is a tuning slider), all of whom start evenly spaced round the rim of the bowl, facing in.
+Pick **Single player**, then **Solo Royale**. There are no drifters or sentries here: only you and nine bots, all of whom start evenly spaced round the rim of the bowl, facing in.
 
 - **The ground falls away from the outside in, and never stops.** After a few seconds the open desert beyond
   the rim goes, in a rush. From then on the edge creeps in at a steady 2.5 m/s, without a pause, until six
@@ -243,17 +242,16 @@ and name themselves.
 npm run online        # builds the game and the server, then serves both on port 8080
 ```
 
-Everybody opens `http://<that machine>:8080`. The menu has an **Online** section with two parts:
+Everybody opens `http://<that machine>:8080` and picks **Multiplayer** on the home page:
 
-- **Make a game**: give it a name (or leave it blank, and it is called after you), pick the kind of game
-  (Deathmatch, Solo, Duos or Teams) and the bots (Regular, Hard or Off), and press **Create game**. You are
-  in its lobby, and it is in everyone's list.
-- **Join a game**: the server's list of games, which updates by itself every couple of seconds: each with its
-  name, the kind of game, the bots, who is running it, how many are in it out of six, and whether it is still
-  in its lobby or being played. **Join** puts you in it.
+- **Games**: the server's list, which updates by itself every couple of seconds: each with its name, the kind
+  of game, the bots, who is running it, how many are in it out of six, and whether it is still in its lobby or
+  being played. **Join** puts you in it.
+- **Create game** opens a form: a name (or leave it blank, and it is called after you), the mode (Deathmatch,
+  Solo Royale, Duos or Team Royale) and the bots (Regular, Hard or Off). **Create game** puts you in its
+  lobby, and it is in everyone's list.
 
-In a game's lobby a panel names the game and everyone in it, says where things stand, and has **Leave** on it;
-the rest of the menu is locked until you leave.
+The lobby names the game and everyone in it, says where things stand, and has **Leave** on it.
 
 - **Battle royales** (Solo, Duos, Teams) wait in the lobby until whoever is running the game presses
   **Start match**: there is no countdown, so nobody has to arrive in the same few seconds. With bots that can be
@@ -265,7 +263,7 @@ the rest of the menu is locked until you leave.
 - **Team Royale** (threes) and **Duos** (pairs) split people between as few teams as will hold them, turn and
   turn about in the order they arrived (four in Team Royale are two against two, each with a bot), and bots
   fill the rest. With bots off there are two sides at least, and nobody else in the match.
-- **Names**: type one on the home page (it is kept in the browser) and it is what other people see: in the
+- **Names**: type one on the Multiplayer screen (it is kept in the browser) and it is what other people see: in the
   lobby, the list, the kill feed, the scoreboard, over a team mate, and over the head of anyone you look at
   within a couple of hundred metres.
 - **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
@@ -289,14 +287,14 @@ How it works, in short:
 - **Hits are judged against what you saw**: your browser says which moment of the match was on your
   screen, and the server tests your shots against where everybody was then, not where they have got to since.
 
-The top-right readout shows your ping while online. Still to come: accounts, and private games. Tuning is fixed at the defaults online.
+The top-right readout shows your ping while online. Still to come: accounts, and private games.
 
 A battle royale ends on a screen of how it went for you: kills, damage, accuracy, deaths and top speed,
 and shots, hits, damage and kills by weapon. Team Royale's ground falls away 1.6 times as fast as Solo
 Royale's (its pit is half as big again).
 
-In a match, Esc brings up a short menu: carry on, leave the match, or change the controls and settings.
-Choosing a game is for when you are not in one. An online match is gone into as soon as it starts, with
+In a match, Esc brings up a pause menu that names the mode at the top, with **Resume**, **Restart** (single
+player), **Settings** and **Leave**. Settings are also on every other menu screen, top right. An online match is gone into as soon as it starts, with
 no button to press (if the browser will not hand over the mouse without one, any click or key does it).
 
 A deathmatch is players and nothing else, and the first to 20 kills wins it; the five in the lead are
@@ -378,16 +376,7 @@ A few decisions that matter for where this is going:
 
 ## Tuning
 
-The menu has a **Tuning** tab with live sliders for the numbers that most affect feel: gravity, boost power,
-how long a tank lasts and how long it takes to refill, carving, hover-walk speed and knockback; each weapon's
-speed, fire rate, full-damage range and how fast its shots fall; how much of your velocity shots inherit; how fast health comes back and
-how much damage dealt adds to your maximum; how fast the targets move; whether the bots shoot in a deathmatch,
-how well, and how hard; and for a battle royale, how many opponents there are and how fast the ground goes.
-Changes apply immediately (the number of opponents, from the next match) and are remembered by the browser;
-*Copy values* gives the current set as text, which is the easy way to hand a set-up that feels right back for it
-to become the default.
-
-The defaults themselves live in `src/sim/constants.ts` (`TUNING_GLIDE`, and the health and lives rules),
+The gameplay numbers are fixed, and the same for everyone, single player and online. They live in `src/sim/constants.ts` (`TUNING_GLIDE`, and the health and lives rules),
 `src/sim/weapons.ts` and `src/ui/settings.ts` (`DEFAULT_TUNING`). The shape of the dunes and where things start
 are in `src/sim/maps/duneSea.ts`; the pace of the collapse is in `src/sim/zone.ts`; how the bots fight is at the
 top of `src/sim/world.ts`.

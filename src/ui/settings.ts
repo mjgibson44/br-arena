@@ -6,8 +6,9 @@ import type { GameMode } from '../sim/types';
 export type CrosshairStyle = 'cross' | 'dot' | 'circle';
 
 /**
- * Gameplay numbers that can be adjusted live from the menu. Speeds are in
- * metres per second, distances in metres, times in seconds.
+ * The gameplay numbers: how movement and weapons feel. The same for every
+ * match and every player. Speeds are in metres per second, distances in
+ * metres, times in seconds.
  */
 export interface Tuning {
   gravity: number;
@@ -89,37 +90,6 @@ export const DEFAULT_TUNING: Tuning = {
 
 type Range = readonly [min: number, max: number, step: number];
 
-/** Allowed range and slider step for each tuning value. */
-export const TUNING_RANGE: Record<keyof Tuning, Range> = {
-  gravity: [6, 50, 1],
-  boostPower: [10, 90, 1],
-  boostTime: [0.5, 10, 0.25],
-  refillTime: [1, 20, 0.5],
-  runSpeed: [4, 30, 0.5],
-  carve: [2, 60, 1],
-  airStrafe: [0, 200, 5],
-  knockback: [0.5, 3, 0.05],
-  blastSpeed: [30, 200, 5],
-  blastRefire: [0.3, 2, 0.05],
-  blastSplash: [2, 16, 0.5],
-  blastDrop: [0, 40, 1],
-  pulseSpeed: [60, 400, 10],
-  pulseRefire: [0.04, 0.3, 0.01],
-  pulseDrop: [0, 80, 1],
-  pulseHeat: [0.5, 10, 0.25],
-  pulseCool: [0.5, 10, 0.25],
-  inherit: [0, 1, 0.05],
-  targetSpeed: [0.25, 2.5, 0.05],
-  botAim: [0, 1, 0.05],
-  botDamage: [0.1, 1.5, 0.05],
-  blastRange: [20, 600, 10],
-  pulseRange: [10, 400, 5],
-  healthRegen: [0, 10, 0.25],
-  healthGain: [0, 0.5, 0.01],
-  royaleBots: [1, 15, 1],
-  zonePace: [0.5, 3, 0.1],
-};
-
 /** Allowed range and slider step for the numeric settings. */
 export const SETTING_RANGE = {
   sensitivity: [0.2, 8, 0.05],
@@ -140,8 +110,6 @@ export interface Settings {
   /** 0..1 */
   volume: number;
   showFps: boolean;
-  /** The skier bots hunt you and fire at you. */
-  botsShoot: boolean;
   /** Hard bots: they shoot a lot more and hit a lot more. Off is the regular game. */
   hardBots: boolean;
   /** What other people see you called online ('' for Player 1, 2...). */
@@ -157,7 +125,6 @@ export interface Settings {
   antialias: boolean;
   /** Ask the browser to put frames on screen sooner, where it can. Needs a reload. */
   lowLatency: boolean;
-  tuning: Tuning;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -167,7 +134,6 @@ export const DEFAULT_SETTINGS: Settings = {
   fov: 100,
   volume: 0.7,
   showFps: false,
-  botsShoot: true,
   hardBots: false,
   name: '',
   crosshairStyle: 'cross',
@@ -177,14 +143,13 @@ export const DEFAULT_SETTINGS: Settings = {
   autoScale: true,
   antialias: false,
   lowLatency: false,
-  tuning: { ...DEFAULT_TUNING },
 };
 
 const KEY = 'br-arena.settings.v2';
 /**
  * Saves from before the game settled on one arena. Their look-and-feel
- * options still mean the same thing and are carried over; their gameplay
- * tuning was for different rules and is not.
+ * options still mean the same thing and are carried over. (Gameplay tuning
+ * saved by older versions, of either kind, is no longer read.)
  */
 const OLD_KEY = 'br-arena.settings.v1';
 
@@ -201,7 +166,7 @@ function merge(target: Record<string, unknown>, saved: unknown): void {
 }
 
 export function loadSettings(): Settings {
-  const s: Settings = { ...DEFAULT_SETTINGS, tuning: { ...DEFAULT_TUNING } };
+  const s: Settings = { ...DEFAULT_SETTINGS };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -210,11 +175,7 @@ export function loadSettings(): Settings {
     } else {
       const old = localStorage.getItem(OLD_KEY);
       if (old) {
-        const parsed = JSON.parse(old) as Record<string, unknown> | null;
-        if (parsed && typeof parsed === 'object') {
-          delete parsed.tuning;
-          merge(s as unknown as Record<string, unknown>, parsed);
-        }
+        merge(s as unknown as Record<string, unknown>, JSON.parse(old));
       }
     }
   } catch {
@@ -224,24 +185,16 @@ export function loadSettings(): Settings {
   // view from a hand-edited or outdated save would break the maths downstream.
   const clamp = (v: number, [min, max]: Range): number => (v < min ? min : v > max ? max : v);
   for (const k of Object.keys(SETTING_RANGE) as (keyof typeof SETTING_RANGE)[]) s[k] = clamp(s[k], SETTING_RANGE[k]);
-  for (const k of Object.keys(TUNING_RANGE) as (keyof Tuning)[]) s.tuning[k] = clamp(s.tuning[k], TUNING_RANGE[k]);
   if (!['cross', 'dot', 'circle'].includes(s.crosshairStyle)) s.crosshairStyle = DEFAULT_SETTINGS.crosshairStyle;
   if (s.mode !== 'deathmatch' && s.mode !== 'royale' && s.mode !== 'teams' && s.mode !== 'duos') s.mode = DEFAULT_SETTINGS.mode;
-  s.tuning.royaleBots = Math.round(s.tuning.royaleBots);
   s.name = cleanName(s.name);
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = DEFAULT_SETTINGS.crosshairColor;
   return s;
 }
 
 export function saveSettings(s: Settings): void {
-  // Tuning is stored as the differences from the defaults, so that a default
-  // which changes in a later version reaches everyone who never touched it.
-  const changed: Partial<Tuning> = {};
-  for (const k of Object.keys(DEFAULT_TUNING) as (keyof Tuning)[]) {
-    if (s.tuning[k] !== DEFAULT_TUNING[k]) changed[k] = s.tuning[k];
-  }
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...s, tuning: changed }));
+    localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
     // Not persisted; nothing else to do.
   }
