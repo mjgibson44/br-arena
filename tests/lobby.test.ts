@@ -144,22 +144,99 @@ describe('the server browser', () => {
     expect(b.room.world).toBeTruthy();
   });
 
-  it('starts the next match by itself once the last is decided, with whoever was waiting for it', () => {
+  it('shows the end of a match for 30 seconds, then puts everyone back in the lobby for whoever runs it to start the next', () => {
     const server = new Server();
     const [a, ia] = server.host('royale', 'Again', 'A', false);
-    const [b] = server.join(a.id, 'B');
+    const [b, ib] = server.join(a.id, 'B');
     a.room.receive(a.human, { t: 'begin' });
     const first = a.room.world!;
     const [c, ic] = server.join(a.id, 'C');
     expect(c.human.id).toBe(NOBODY);
-    // B goes: A has won, and the next match follows a little later with C in it.
+    expect(ic.last('wait')!.busy).toBe(true);
+    // B goes: A has won. A hears that the end stays up for half a minute, and that the next is theirs to start.
     server.lobby.leave(b);
     server.run(0.2);
     expect(first.over).toBe(true);
-    server.run(16);
+    expect(ia.last('over')).toMatchObject({ in: 30, next: 'lobby', host: true, by: 'A' });
+    expect(ib.has('over')).toBe(false);
+    // Whoever is waiting in the lobby can see that it is decided.
+    expect(ic.last('wait')!.busy).toBeUndefined();
+    server.run(20);
+    expect(a.room.world).toBe(first);
+    server.run(11);
+    // Back in the lobby, and nothing starts by itself.
+    expect(a.room.world).toBeNull();
+    expect(a.human.id).toBe(NOBODY);
+    expect(ia.last('wait')).toMatchObject({ game: 'Again', host: true, n: 2 });
+    server.run(30);
+    expect(ia.got.filter((m) => m.t === 'start')).toHaveLength(1);
+    a.room.receive(a.human, { t: 'begin' });
     expect(a.room.world).not.toBe(first);
     expect(ic.last('start')).toMatchObject({ game: 'Again' });
-    expect(ia.got.filter((m) => m.t === 'start')).toHaveLength(2);
+  });
+
+  it('lets only whoever runs the game start another at the end, and anyone go back to the lobby', () => {
+    const server = new Server();
+    const [a, ia] = server.host('royale', 'Rematch', 'A', false);
+    const [b, ib] = server.join(a.id, 'B');
+    const [c, ic] = server.join(a.id, 'C');
+    a.room.receive(a.human, { t: 'begin' });
+    const first = a.room.world!;
+    expect(ia.last('start')!.m).toBe(1);
+    // C goes back to the lobby too soon: not while the match is on.
+    c.room.receive(c.human, { t: 'lobby' });
+    expect(c.human.id).not.toBe(NOBODY);
+    // B and C are knocked out of it.
+    first.drop(b.human.id);
+    first.drop(c.human.id);
+    server.run(0.2);
+    expect(first.over).toBe(true);
+    expect(ib.last('over')).toMatchObject({ host: false, by: 'A' });
+    // B asks for another: not theirs to ask.
+    b.room.receive(b.human, { t: 'again' });
+    expect(a.room.world).toBe(first);
+    // C would rather wait in the lobby.
+    c.room.receive(c.human, { t: 'lobby' });
+    expect(c.human.id).toBe(NOBODY);
+    expect(ic.last('wait')).toMatchObject({ game: 'Rematch', n: 3 });
+    expect(a.room.world).toBe(first);
+    // A starts the next, with everyone in it.
+    a.room.receive(a.human, { t: 'again' });
+    expect(a.room.world).not.toBe(first);
+    for (const inbox of [ia, ib, ic]) expect(inbox.last('start')!.m).toBe(2);
+  });
+
+  it('takes no notice of commands meant for an earlier match', () => {
+    const server = new Server();
+    const [a] = server.host('deathmatch', 'Stale', 'A');
+    const room = a.room;
+    const human = a.human;
+    expect(room.world).toBeTruthy();
+    // Still on their way from match 0: a long way along, and holding the burst.
+    room.receive(human, { t: 'cmd', c: [[5000, 1, 0, 0, 0, 0]], m: 0 });
+    room.receive(human, { t: 'cmd', c: [[1, 1, 0, 0, 0, 0]], m: 1 });
+    server.run(0.1);
+    expect(human.ack).toBe(1);
+  });
+
+  it('goes on to the next deathmatch 30 seconds after one is won, and lets people join while it is on', () => {
+    const server = new Server();
+    const [a, ia] = server.host('deathmatch', 'Arena', 'A');
+    const first = a.room.world!;
+    server.run(1);
+    const [b, ib] = server.join(a.id, 'B');
+    expect(ib.last('start')).toMatchObject({ game: 'Arena', m: 1 });
+    expect(b.human.id).not.toBe(NOBODY);
+    first.over = true;
+    server.run(0.1);
+    expect(ia.last('over')).toMatchObject({ next: 'match', host: true });
+    expect(ib.last('over')).toMatchObject({ next: 'match', host: false, by: 'A' });
+    // Someone arriving now is told how long is left.
+    const [, ic] = server.join(a.id, 'C');
+    expect(ic.last('over')!.in).toBeLessThanOrEqual(30);
+    server.run(31);
+    expect(a.room.world).not.toBe(first);
+    expect(ib.last('start')!.m).toBe(2);
   });
 
   it('needs two people before a game without bots can be started', () => {

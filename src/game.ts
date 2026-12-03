@@ -45,6 +45,8 @@ const DEG = Math.PI / 180;
 const MAX_TICKS_PER_FRAME = 16;
 /** How long after the pointer lock is released browsers refuse to grant it again. */
 const RELOCK_COOLDOWN_MS = 1500;
+/** Online: how long after a match is decided the end of it is shown on its own, before the choices come up. */
+const END_MENU_DELAY_MS = 3000;
 /** How often the server's list of games is fetched again while the menu is up. */
 const GAMES_REFRESH_MS = 2000;
 
@@ -149,6 +151,8 @@ export class Game {
   private online: 'off' | 'connecting' | 'waiting' | 'playing' = 'off';
   /** Online: bots make up the numbers in the match being played. */
   private netFill = true;
+  /** Online: hands the mouse back for the choices at the end of a match, a moment after it is decided. */
+  private endTimer = 0;
 
   private readonly cmd = emptyCmd();
   private acc = 0;
@@ -189,6 +193,7 @@ export class Game {
       onHostGame: (game, mode, bots, hard) => this.goOnline({ t: 'host', game, mode, bots, hard, name: this.settings.name }, game),
       onJoinGame: (game) => this.goOnline({ t: 'join', id: game.id, name: this.settings.name }, game.name),
       onBeginOnline: () => this.sendOnline({ t: 'begin' }),
+      onBackToLobby: () => this.net?.toLobby(),
       onLeaveOnline: () => this.leaveOnline(''),
       onLeave: () => {
         // The match behind the menu is over with: the next Play starts a fresh one.
@@ -439,7 +444,7 @@ export class Game {
    * new views of everything in it. The ground itself, and what draws it,
    * is the same for every match.
    */
-  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who }): void {
+  private beginMatch(mode: GameMode, first: boolean, net?: { seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; m?: number }): void {
     this.attract = false;
     this.wantNewMatch = false;
     const royale = mode !== 'deathmatch';
@@ -452,8 +457,9 @@ export class Game {
     // Every battle royale is a different one; the practice arena is always the same.
     this.world = new World(map, net ? net.seed : royale ? (this.matchSeed ?? Math.floor(Math.random() * 0x7fffffff)) : undefined);
     people.clear();
+    this.menu.setResult(null);
     if (net && this.net) {
-      this.net.attach(this.world, net.slot, net.who);
+      this.net.attach(this.world, net.slot, net.who, net.m);
       this.netFill = net.fill;
       this.namePeople();
     }
@@ -576,13 +582,29 @@ export class Game {
       if (msg.t === 'wait') {
         // (Still looking at a match that has ended for you? It stays up until the next one.)
         if (this.online !== 'playing' || !msg.busy) this.online = 'waiting';
-        if (this.online === 'waiting') this.menu.setOnline('waiting', msg.game, msg);
+        if (this.online === 'waiting') {
+          // Out of the match and into the lobby: the menu shows it, whatever was on screen.
+          net.detach();
+          this.menu.setEnd(null);
+          this.menu.setOnline('waiting', msg.game, msg);
+          this.backToMenu();
+        }
+      } else if (msg.t === 'over') {
+        // The match is decided: its end stays up for a while, with what can be done next.
+        this.menu.setEnd({ deadline: performance.now() + msg.in * 1000, next: msg.next, host: msg.host, by: msg.by });
+        window.clearTimeout(this.endTimer);
+        // (A moment to take in how it ended, and then the mouse is handed back for the choices.)
+        this.endTimer = window.setTimeout(() => {
+          if (this.online === 'playing' && this.net?.world === this.world) this.backToMenu();
+        }, END_MENU_DELAY_MS);
       } else if (msg.t === 'who') {
         const before = net.others.size;
         net.setWho(msg.who);
         this.namePeople();
         if (net.others.size !== before) this.hud.toast(net.others.size > before ? 'A player has joined' : 'A player has left', 3);
       } else if (msg.t === 'start') {
+        window.clearTimeout(this.endTimer);
+        this.menu.setEnd(null);
         this.online = 'playing';
         this.menu.setOnline('playing', msg.game);
         this.beginMatch(msg.mode, false, msg);
@@ -620,6 +642,17 @@ export class Game {
     const mine = rows.find((r) => r.me)!;
     if (!top.includes(mine)) top[4] = mine;
     this.hud.setScores(w.scoreLimit, top);
+  }
+
+  /** How the match ended for you, in a headline and a line under it. */
+  private resultOf(e: Extract<GameEvent, { type: 'royaleOver' }>): { title: string; sub: string } {
+    const w = this.world;
+    let kills = 0;
+    for (const st of w.stats) kills += st.kills;
+    const tally = `${kills} ${kills === 1 ? 'kill' : 'kills'}`;
+    if (!w.royale) return { title: e.won ? 'Victory' : 'Match over', sub: e.won ? `First to ${w.scoreLimit}` : `${ordinal(e.place)} of ${e.of}  ·  ${w.scores.get(PLAYER) ?? 0} of ${w.scoreLimit}` };
+    if (e.won) return { title: 'Victory', sub: `Last one standing of ${e.of}  ·  ${tally}` };
+    return { title: 'Knocked out', sub: `${ordinal(e.place)} of ${e.of}  ·  ${tally}` };
   }
 
   /** How the match has gone for you, for the screen at the end of it. */
@@ -665,6 +698,8 @@ export class Game {
 
   /** Stop playing online (or stop waiting to), and say why if there is a reason. */
   private leaveOnline(note: string): void {
+    window.clearTimeout(this.endTimer);
+    this.menu.setEnd(null);
     const socket = this.socket;
     this.socket = null;
     if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
@@ -982,6 +1017,7 @@ export class Game {
         for (const st of world.stats) kills += st.kills;
         const tally = `${kills} ${kills === 1 ? 'kill' : 'kills'}`;
         const stats = this.matchStats();
+        this.menu.setResult(this.resultOf(e), stats);
         if (!world.royale) {
           // A deathmatch: somebody has got to the score.
           hud.showBanner(e.won ? 'VICTORY' : 'MATCH OVER', `${e.won ? `First to ${world.scoreLimit}` : `${ordinal(e.place)} of ${e.of}  ·  ${world.scores.get(PLAYER) ?? 0} of ${world.scoreLimit}`}`, e.won, stats);

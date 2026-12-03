@@ -1018,21 +1018,21 @@ body {
 /* the modes: a card each */
 .modes {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
 }
 @media (max-width: 640px) {
   .modes {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 .mode {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 14px 16px;
-  text-align: left;
-  align-items: flex-start;
+  padding: 16px 12px;
+  text-align: center;
+  align-items: center;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--panel-edge);
   border-radius: 8px;
@@ -1052,11 +1052,6 @@ body {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.mode-about {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: #c3cad6;
 }
 .skill-label {
   font-size: 11px;
@@ -1519,48 +1514,6 @@ body.free-look #game {
 
 /* ---------------------------------------------------------------- menu screens */
 
-/* Room at the top for the Settings button. */
-.menu {
-  padding-top: calc(64px + env(safe-area-inset-top, 0px));
-}
-.menu-gear {
-  position: fixed;
-  top: calc(16px + env(safe-area-inset-top, 0px));
-  right: max(16px, env(safe-area-inset-right, 0px));
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.06em;
-  background: rgba(17, 19, 26, 0.94);
-  border: 1px solid var(--panel-edge);
-  border-radius: 999px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-}
-.menu-gear:hover {
-  border-color: var(--accent);
-}
-.gear-icon {
-  font-size: 16px;
-  line-height: 1;
-}
-.menu-gear.hidden,
-.screen.hidden,
-.loading-line.hidden,
-.full-note.hidden {
-  display: none;
-}
-.menu-card[data-screen='home'],
-.menu-card[data-screen='pause'] {
-  width: min(560px, 100%);
-}
-.menu-card[data-screen='solo'],
-.menu-card[data-screen='create'],
-.menu-card[data-screen='lobby'] {
-  width: min(760px, 100%);
-}
 .screen-head {
   display: flex;
   align-items: center;
@@ -1589,67 +1542,12 @@ body.free-look #game {
   background: rgba(255, 255, 255, 0.12);
 }
 
-/* Home: the name, and single player or multiplayer. */
-.home {
-  text-align: center;
-}
-.home h1 {
-  font-size: 44px;
-}
-.choices {
-  display: grid;
-  gap: 12px;
-  margin-top: 26px;
-}
-.choice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 18px 22px;
-  text-align: left;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--panel-edge);
-  border-radius: 8px;
-  transition:
-    background 0.12s,
-    border-color 0.12s;
-}
-.choice:hover:not(:disabled) {
-  background: rgba(255, 122, 42, 0.14);
-  border-color: var(--accent);
-}
-.choice:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.choice-name {
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.choice-name::after {
-  content: '  →';
-  color: var(--accent);
-}
-.choice:disabled .choice-name::after {
-  content: '';
-}
-.choice-about {
-  font-size: 13px;
-  color: #c3cad6;
-}
-.loading-line {
-  margin-top: 16px;
-  font-size: 13px;
-  color: var(--dim);
-}
-
 /* Forms: single player's choices, and making a game. */
 .form {
   display: grid;
   gap: 20px;
+}
+.screen-head + .form {
   margin-top: 22px;
 }
 .field {
@@ -1717,11 +1615,14 @@ body.free-look #game {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
-  margin-top: 22px;
 }
 
 /* In a match: what it is, and a column of things to do. */
 .pause {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
   text-align: center;
 }
 .pause-kicker {
@@ -1768,13 +1669,123 @@ body.free-look #game {
   background: rgba(255, 90, 70, 0.14);
 }
 
-.screen > .menu-columns {
-  margin-top: 22px;
+
+/* One panel, always the same size: the name and the tabs along the top, and what the open tab shows below. */
+.menu-card {
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 100%);
+  height: min(640px, calc(100vh - 32px));
+  height: min(640px, calc(100dvh - 32px));
+  padding: 0;
+  overflow: hidden;
+}
+.menu-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 22px 28px 0;
+  border-bottom: 1px solid var(--panel-edge);
+}
+.menu-brand {
+  padding-bottom: 14px;
+}
+.menu-brand h1 {
+  font-size: 28px;
+}
+.menu-brand .menu-sub {
+  font-size: 12px;
+}
+.menu-tabs {
+  display: flex;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.menu-tab {
+  margin-bottom: -1px;
+  padding: 12px 16px;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--dim) !important;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+.menu-tab:hover:not(:disabled) {
+  color: var(--text) !important;
+}
+.menu-tab.on {
+  color: var(--text) !important;
+  border-bottom-color: var(--accent);
+}
+.menu-tab:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.menu-tab.hidden,
+.screen.hidden,
+.full-note.hidden,
+.games-empty.hidden,
+.menu-body .hidden {
+  display: none;
+}
+.menu-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 28px;
+}
+.menu-card > .menu-note {
+  margin: 0 28px 18px;
 }
 @media (max-width: 560px) {
+  .menu-top {
+    padding: 16px 16px 0;
+  }
+  .menu-body {
+    padding: 18px 16px;
+  }
+  .menu-card > .menu-note {
+    margin: 0 16px 14px;
+  }
+  .menu-tab {
+    padding: 10px 10px;
+    font-size: 11.5px !important;
+    letter-spacing: 0.08em;
+  }
   .screen-head {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
   }
+}
+
+/* The end of a match: how it went, and how long until what comes next. */
+.pause-stats:empty,
+.pause-count:empty {
+  display: none;
+}
+.pause-stats {
+  margin-top: 18px;
+}
+.pause-count {
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #ffd9a8;
+  font-variant-numeric: tabular-nums;
+}
+.menu-card.match-over .pause-title {
+  color: #ffd76a;
+}
+/* (The end-of-match banner is in the menu while that is up.) */
+body.menu-up .banner {
+  visibility: hidden;
 }

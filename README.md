@@ -185,7 +185,7 @@ Regular and Hard.
 
 ## Battle royale
 
-Pick **Single player**, then **Solo Royale**. There are no drifters or sentries here: only you and nine bots, all of whom start evenly spaced round the rim of the bowl, facing in.
+On the **Single player** tab, pick **Solo Royale**. There are no drifters or sentries here: only you and nine bots, all of whom start evenly spaced round the rim of the bowl, facing in.
 
 - **The ground falls away from the outside in, and never stops.** After a few seconds the open desert beyond
   the rim goes, in a rush. From then on the edge creeps in at a steady 2.5 m/s, without a pause, until six
@@ -242,7 +242,7 @@ and name themselves.
 npm run online        # builds the game and the server, then serves both on port 8080
 ```
 
-Everybody opens `http://<that machine>:8080` and picks **Multiplayer** on the home page:
+Everybody opens `http://<that machine>:8080` and opens the **Multiplayer** tab:
 
 - **Games**: the server's list, which updates by itself every couple of seconds: each with its name, the kind
   of game, the bots, who is running it, how many are in it out of six, and whether it is still in its lobby or
@@ -257,13 +257,16 @@ The lobby names the game and everyone in it, says where things stand, and has **
   **Start match**: there is no countdown, so nobody has to arrive in the same few seconds. With bots that can be
   as soon as the game is made; with bots off it takes two. If whoever is running it leaves, the game is
   whoever has been in it longest's to start. Anyone who joins while a match is being played is in the next
-  one, which follows fifteen seconds after this one is decided (or sooner, if someone presses Enter).
-- **Deathmatch** is under way from the moment it is made: anyone can join while it is going on, and anyone
-  can leave.
+  one.
+- **The end of a match** stays up for thirty seconds, with how it went for you. Whoever runs the game can
+  **Start another match** at once; anyone can go **Back to lobby**. When the thirty seconds are up, a battle
+  royale's people are all back in its lobby, and a deathmatch goes on to the next match.
+- **Deathmatch** is under way from the moment it is made: anyone can join while it is going on (it shows as
+  *Playing* in the list, and **Join** puts you straight in), and anyone can leave.
 - **Team Royale** (threes) and **Duos** (pairs) split people between as few teams as will hold them, turn and
   turn about in the order they arrived (four in Team Royale are two against two, each with a bot), and bots
   fill the rest. With bots off there are two sides at least, and nobody else in the match.
-- **Names**: type one on the Multiplayer screen (it is kept in the browser) and it is what other people see: in the
+- **Names**: type one on the Multiplayer tab (it is kept in the browser) and it is what other people see: in the
   lobby, the list, the kill feed, the scoreboard, over a team mate, and over the head of anyone you look at
   within a couple of hundred metres.
 - **Bots on**: people take the place of bots, and a bot takes over again from anyone who leaves.
@@ -294,7 +297,7 @@ and shots, hits, damage and kills by weapon. Team Royale's ground falls away 1.6
 Royale's (its pit is half as big again).
 
 In a match, Esc brings up a pause menu that names the mode at the top, with **Resume**, **Restart** (single
-player), **Settings** and **Leave**. Settings are also on every other menu screen, top right. An online match is gone into as soon as it starts, with
+player), **Settings** and **Leave**. Settings are also a tab of their own along the top of the menu. An online match is gone into as soon as it starts, with
 no button to press (if the browser will not hand over the mouse without one, any click or key does it).
 
 A deathmatch is players and nothing else, and the first to 20 kills wins it; the five in the lead are

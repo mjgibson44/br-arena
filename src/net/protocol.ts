@@ -93,10 +93,13 @@ export type ClientMsg =
   | { t: 'begin' }
   /** One or more commands, oldest first: each is [number, forward, right, buttons, yaw, pitch]. */
   /** `v`: the server tick at which this player is being shown everybody else, as of the last of these commands. */
-  | { t: 'cmd'; c: number[][]; v?: number }
+  /** `m`: which match they are for (as `start` numbered it); commands for an earlier one are dropped. */
+  | { t: 'cmd'; c: number[][]; v?: number; m?: number }
   | { t: 'pong'; s: number }
   /** Once a match is decided: another, please. */
-  | { t: 'again' };
+  | { t: 'again' }
+  /** Once a match is decided: out of it, and back to the game's lobby to wait for the next. */
+  | { t: 'lobby' };
 
 export interface Snapshot {
   t: 'snap';
@@ -151,7 +154,12 @@ export type ServerMsg =
    * the people: where each is on the server, and which number player they are.
    * `fill`: bots make up the numbers (and `bots` is how many skiers there are). `game`: the name of a game from the list.
    */
-  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; game?: string }
+  | { t: 'start'; mode: NetMode; seed: number; bots: number; fill: boolean; hard?: boolean; slot: number; who: Who; game?: string; m?: number }
+  /**
+   * The match is decided. In `in` seconds comes `next`: everybody back in the lobby, or the next match.
+   * `host`: whether starting another sooner is yours to do; `by`, whose it is.
+   */
+  | { t: 'over'; in: number; next: 'lobby' | 'match'; host: boolean; by: string }
   /** Somebody has come or gone: all the people, as in `start`. */
   | { t: 'who'; who: Who }
   | Snapshot

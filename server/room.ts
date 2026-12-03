@@ -46,6 +46,11 @@ const ALONE_RADIUS = 150;
 const GATHER = 8;
 /** A finished match is followed by another this long after, if nobody asks sooner. */
 const REMATCH_AFTER = 15;
+/**
+ * A game from the list: how long the end of a match stays up, seconds. Then a battle royale's people
+ * are back in its lobby, and a deathmatch goes on to the next.
+ */
+const END_AFTER = 30;
 
 /** The other end of somebody's connection. */
 export interface Peer {
@@ -81,6 +86,8 @@ export class Room {
   world: World | null = null;
   /** When the match in progress was decided (on the world's clock), or -1. */
   private overAt = -1;
+  /** Which match this is (each new one is the next number): commands from an earlier one are not for it. */
+  private matchNo = 0;
   private readonly scratch = emptyCmd();
 
   constructor(
@@ -190,16 +197,7 @@ export class Room {
     const i = this.humans.indexOf(h);
     if (i < 0) return;
     this.humans.splice(i, 1);
-    const w = this.world;
-    if (w && h.id !== NOBODY) {
-      w.lag.delete(h.id);
-      w.view.delete(h.id);
-      if (this.fill && h.id !== PLAYER) w.setHuman(h.id, false);
-      else if (this.dropIn) w.vacate(h.id);
-      else w.drop(h.id);
-      if (this.seated.length === 0) this.world = null;
-      else this.tellWho();
-    }
+    this.unseat(h);
     if (!this.world) {
       if (this.humans.length < this.need) this.gatherAt = -1;
       else this.gatherOrStart();
@@ -207,9 +205,33 @@ export class Room {
     }
   }
 
+  /** Take somebody out of the match being played: their place is a bot's again, or nobody's. */
+  private unseat(h: Human): void {
+    const w = this.world;
+    if (!w || h.id === NOBODY) return;
+    w.lag.delete(h.id);
+    w.view.delete(h.id);
+    if (this.fill && h.id !== PLAYER) w.setHuman(h.id, false);
+    else if (this.dropIn) w.vacate(h.id);
+    else w.drop(h.id);
+    h.id = NOBODY;
+    if (this.seated.length === 0) this.world = null;
+    else this.tellWho();
+  }
+
+  /** The match is done with: everybody is back in the game's lobby. */
+  private toLobby(): void {
+    this.world = null;
+    this.overAt = -1;
+    for (const h of this.humans) h.id = NOBODY;
+    this.announce();
+  }
+
   receive(h: Human, msg: ClientMsg): void {
     if (msg.t === 'cmd') {
       if (!Array.isArray(msg.c)) return;
+      // (Still on their way from a match that has since been replaced: not for this one.)
+      if (typeof msg.m === 'number' && msg.m !== this.matchNo) return;
       const list = msg.c.slice(-MAX_QUEUE * 2);
       const view = typeof msg.v === 'number' && Number.isFinite(msg.v) ? msg.v : null;
       list.forEach((packed, i) => {
@@ -225,10 +247,18 @@ export class Room {
       // (Followed loosely: one slow answer is not a slow line.)
       h.rtt = h.rtt === 0 ? took : h.rtt + (took - h.rtt) * 0.3;
     } else if (msg.t === 'again') {
+      // (In a game from the list, it is whoever runs it who says when the next starts.)
+      if (this.hosted && h !== this.host) return;
       if (this.world && this.decided() && this.humans.length >= this.need) this.start();
     } else if (msg.t === 'begin') {
-      // (Only whoever runs the game, only from its lobby, and only with enough people for a match.)
-      if (h === this.host && !this.world && this.humans.length >= this.need) this.start();
+      // (Only whoever runs the game, only from its lobby (or once the match is decided), and only with enough people for a match.)
+      if (h === this.host && (!this.world || this.decided()) && this.humans.length >= this.need) this.start();
+    } else if (msg.t === 'lobby') {
+      // Done looking at how the match went: back to the game's lobby, to wait for the next.
+      if (!this.world || !this.decided() || h.id === NOBODY) return;
+      this.unseat(h);
+      if (!this.world) this.overAt = -1;
+      this.announce();
     }
   }
 
@@ -267,7 +297,8 @@ export class Room {
       const msg: ServerMsg = { t: 'wait', mode: this.mode, n, need: this.need };
       if (this.fill) msg.hard = this.hard;
       if (this.hosted) Object.assign(msg, { game: this.name, max: this.max, names, host: h === this.host });
-      if (this.world) msg.busy = true;
+      // (A match that is decided is as good as over: whoever runs the game may start the next.)
+      if (this.world && !this.decided()) msg.busy = true;
       else if (this.gatherAt >= 0) msg.in = Math.max(0, Math.ceil(this.gatherAt - this.clock()));
       h.peer.send(msg);
     }
@@ -309,7 +340,9 @@ export class Room {
     if (id === NOBODY) return false;
     w.occupy(id);
     this.seat(h, id);
-    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who(), game: this.gameName });
+    h.peer.send({ t: 'start', mode: this.mode, seed: this.made.seed, bots: this.made.bots, fill: this.fill, hard: this.hard, slot: id, who: this.who(), game: this.gameName, m: this.matchNo });
+    // (Arriving after it is decided: how long is left of the end of it.)
+    if (this.overAt >= 0) this.tellOver(h);
     for (const x of this.seated) if (x !== h) x.peer.send({ t: 'who', who: this.who() });
     return true;
   }
@@ -376,8 +409,9 @@ export class Room {
     this.world = world;
     this.made = { seed, bots };
     this.overAt = -1;
+    this.matchNo++;
     const who = this.who();
-    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who, game: this.gameName });
+    for (const h of people) h.peer.send({ t: 'start', mode: this.mode, seed, bots, fill: this.fill, hard: this.hard, slot: h.id, who, game: this.gameName, m: this.matchNo });
     this.announce();
   }
 
@@ -436,8 +470,34 @@ export class Room {
     }
     if (w.tick % SNAP_TICKS === 0) this.report(w);
 
-    if (this.overAt < 0 && this.decided()) this.overAt = w.time;
-    if (this.overAt >= 0 && w.time - this.overAt > REMATCH_AFTER && this.humans.length >= this.need) this.start();
+    if (this.overAt < 0 && this.decided()) {
+      this.overAt = w.time;
+      for (const h of this.seated) this.tellOver(h);
+      this.announce();
+    }
+    if (this.overAt < 0) return;
+    if (!this.hosted) {
+      if (w.time - this.overAt > REMATCH_AFTER && this.humans.length >= this.need) this.start();
+    } else if (w.time - this.overAt > END_AFTER) {
+      // A deathmatch goes on with whoever is there; a battle royale waits in its lobby to be started.
+      if (this.dropIn) this.start();
+      else this.toLobby();
+    }
+  }
+
+  /** The match is decided: say so, how long the end of it stays up, and whether it is theirs to start the next. */
+  private tellOver(h: Human): void {
+    const w = this.world;
+    if (!w || this.overAt < 0) return;
+    const after = this.hosted ? END_AFTER : REMATCH_AFTER;
+    const host = this.host;
+    h.peer.send({
+      t: 'over',
+      in: Math.max(0, Math.ceil(after - (w.time - this.overAt))),
+      next: this.hosted && !this.dropIn ? 'lobby' : 'match',
+      host: !this.hosted || h === host,
+      by: host ? host.name || playerLabel(host.num) : '',
+    });
   }
 
   /** Tell everyone how things stand. */

@@ -3,7 +3,7 @@
 
 import { GAME_NAME_MAX, type GameInfo, type GameList, NAME_MAX, NET_MODES, NET_PLAYERS, type NetMode, type ServerMsg, cleanGameName, cleanName } from '../net/protocol';
 import type { GameMode } from '../sim/types';
-import { el } from './hud';
+import { type MatchStats, el } from './hud';
 import { type CrosshairStyle, DEFAULT_SETTINGS, SETTING_RANGE, type Settings, saveSettings } from './settings';
 
 export interface MenuCallbacks {
@@ -21,6 +21,8 @@ export interface MenuCallbacks {
   onJoinGame(game: GameInfo): void;
   /** Whoever runs the game: start the match, with everyone in the lobby. */
   onBeginOnline(): void;
+  /** Online, once a match is decided: out of it, and back to the game's lobby. */
+  onBackToLobby(): void;
   /** Stop playing online, or stop waiting to. */
   onLeaveOnline(): void;
   /** Give up the single-player match in progress, and go back to choosing one. */
@@ -39,23 +41,27 @@ const CONTROLS: [string, string][] = [
   ['Esc', 'Menu'],
 ];
 
-const MODES: [GameMode, string][] = [
-  ['deathmatch', 'The open arena, against bots that shoot back. Shot down, you are back in five seconds. First to 20 kills.'],
-  ['royale', 'Everyone for themselves. The ground falls away from the outside in. One spare life, another for each kill. Last one standing wins.'],
-  ['duos', 'Battle royale in teams of two on a bigger bowl, each pair sharing one stock of lives. Last team standing wins.'],
-  ['teams', 'Battle royale in teams of three on a bigger bowl, each team sharing one stock of lives. Last team standing wins.'],
-];
+const MODES: GameMode[] = ['deathmatch', 'royale', 'duos', 'teams'];
 
 const MODE_NAMES: Record<GameMode, string> = { deathmatch: 'Deathmatch', royale: 'Solo Royale', duos: 'Duos', teams: 'Team Royale' };
 
-const BOTS: [name: string, on: boolean, hard: boolean, about: string][] = [
-  ['Regular', true, false, 'Bots fill out the match, at their usual skill.'],
-  ['Hard', true, true, 'Bots fill out the match. They open fire sooner, shoot a lot more, and hit a lot more of it.'],
-  ['Off', false, false, 'Nobody but the people who join.'],
+const BOTS: [name: string, on: boolean, hard: boolean][] = [
+  ['Regular', true, false],
+  ['Hard', true, true],
+  ['Off', false, false],
 ];
 
 type OnlineState = 'hidden' | 'idle' | 'connecting' | 'waiting' | 'playing';
-type Screen = 'home' | 'solo' | 'multi' | 'create' | 'lobby' | 'pause' | 'settings';
+/** The tabs along the top: the match under way (only in one), single player, multiplayer, settings. */
+type Tab = 'match' | 'solo' | 'multi' | 'settings';
+type View = 'pause' | 'solo' | 'multi' | 'create' | 'lobby' | 'settings';
+
+const TABS: [Tab, string][] = [
+  ['match', 'Match'],
+  ['solo', 'Single player'],
+  ['multi', 'Multiplayer'],
+  ['settings', 'Settings'],
+];
 
 const SUBTITLE = 'Dune Sea · ski, boost and shoot across a vast pit of sand';
 
@@ -75,33 +81,45 @@ function textInput(className: string, max: number, placeholder: string): HTMLInp
   return input;
 }
 
+/** Online, once a match is decided: when what comes next comes, what it is, and who may hurry it. */
+export interface MatchEnd {
+  /** On performance.now()'s clock. */
+  deadline: number;
+  next: 'lobby' | 'match';
+  /** Starting another sooner is yours to do. */
+  host: boolean;
+  /** Whose it is. */
+  by: string;
+}
+
 export class Menu {
   readonly root: HTMLDivElement;
   private readonly settings: Settings;
   private readonly cb: MenuCallbacks;
   private readonly card: HTMLDivElement;
+  private readonly body: HTMLDivElement;
   private readonly note: HTMLDivElement;
-  private readonly gear: HTMLButtonElement;
-  private readonly screens = new Map<Screen, HTMLDivElement>();
-  /** The screens open, the one on top showing; Back goes down one. */
-  private stack: Screen[] = ['home'];
-  /** Where the menu opens when there is no match to go back to. */
-  private landing: Screen[] = ['home'];
+  private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
+  private readonly views = new Map<View, HTMLDivElement>();
+  private tab: Tab = 'solo';
+  /** The tab the menu opens on when there is no match to go back to. */
+  private landing: Tab = 'solo';
+  /** Multiplayer: the list of games, or the form for making one. */
+  private multiView: 'list' | 'create' = 'list';
+  /** A match is under way behind the menu. */
+  private paused = false;
   private shownAt = 0;
   private readonly refreshers: (() => void)[] = [];
   private ready = false;
 
-  // home
-  private loadingLine!: HTMLDivElement;
-  private soloChoice!: HTMLButtonElement;
-  private multiChoice!: HTMLButtonElement;
-  private multiAbout!: HTMLSpanElement;
   // single player
   private playButton!: HTMLButtonElement;
   // multiplayer
   private online: OnlineState = 'hidden';
   private games: GameList | null = null;
   private gamesShown = '';
+  private multiOn!: HTMLDivElement;
+  private multiOff!: HTMLDivElement;
   private gamesBox!: HTMLDivElement;
   private newGameButton!: HTMLButtonElement;
   private fullNote!: HTMLDivElement;
@@ -112,7 +130,6 @@ export class Menu {
   private gameNameInput!: HTMLInputElement;
   private createButton!: HTMLButtonElement;
   private createSummary!: HTMLDivElement;
-  private botsAbout!: HTMLDivElement;
   private readonly createRefreshers: (() => void)[] = [];
   // the lobby, and the game being joined or played
   private lobbyBox!: HTMLDivElement;
@@ -125,144 +142,146 @@ export class Menu {
   private pauseTitle!: HTMLHeadingElement;
   private pauseSub!: HTMLDivElement;
   private pauseStack!: HTMLDivElement;
+  private pauseStats!: HTMLDivElement;
+  private pauseCount!: HTMLDivElement;
+  /** How the match ended for you, once it has; and online, what comes after. */
+  private result: { title: string; sub: string } | null = null;
+  private stats: MatchStats | null = null;
+  private end: MatchEnd | null = null;
 
   constructor(parent: HTMLElement, settings: Settings, cb: MenuCallbacks) {
     this.settings = settings;
     this.cb = cb;
     this.root = el('div', 'menu');
-
-    // Settings, in the top right of every screen.
-    this.gear = el('button', 'menu-gear', 'Settings');
-    this.gear.type = 'button';
-    this.gear.setAttribute('aria-label', 'Settings');
-    this.gear.prepend(el('span', 'gear-icon', '⚙'));
-    this.gear.addEventListener('click', () => this.go('settings'));
-
     this.card = el('div', 'menu-card');
-    this.note = el('div', 'menu-note');
-    this.screens.set('home', this.buildHome());
-    this.screens.set('solo', this.buildSolo());
-    this.screens.set('multi', this.buildMulti());
-    this.screens.set('create', this.buildCreate());
-    this.screens.set('lobby', this.buildLobby());
-    this.screens.set('pause', this.buildPause());
-    this.screens.set('settings', this.buildSettings());
-    for (const screen of this.screens.values()) this.card.append(screen);
-    this.card.append(this.note);
 
-    // Esc on a screen further in goes back a step.
+    // Along the top: the name, and the tabs.
+    const top = el('div', 'menu-top');
+    const brand = el('div', 'menu-brand');
+    brand.append(el('h1', '', 'THE PIT'), el('div', 'menu-sub', SUBTITLE));
+    const tabs = el('div', 'menu-tabs');
+    tabs.setAttribute('role', 'tablist');
+    for (const [tab, label] of TABS) {
+      const b = el('button', 'menu-tab', label);
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.addEventListener('click', () => this.setTab(tab));
+      this.tabButtons.set(tab, b);
+      tabs.append(b);
+    }
+    top.append(brand, tabs);
+
+    this.body = el('div', 'menu-body');
+    this.views.set('pause', this.buildPause());
+    this.views.set('solo', this.buildSolo());
+    this.views.set('multi', this.buildMulti());
+    this.views.set('create', this.buildCreate());
+    this.views.set('lobby', this.buildLobby());
+    this.views.set('settings', this.buildSettings());
+    for (const view of this.views.values()) this.body.append(view);
+    this.note = el('div', 'menu-note');
+    this.card.append(top, this.body, this.note);
+
+    // Esc in the form for making a game goes back to the list.
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !this.visible) return;
       // (The Esc that brought the menu up is not also a step back.)
       if (performance.now() - this.shownAt < 250) return;
-      const top = this.top;
-      if (top !== 'home' && top !== 'pause' && top !== 'lobby' && this.stack.length > 1) this.back();
+      if (this.view === 'create') this.closeCreate();
     });
 
     // Phones and tablets can load the arena but have nothing to play it with.
     if (window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
       this.setNote('This needs a keyboard and mouse — open it on a desktop or laptop to play.');
     }
-    this.root.append(this.gear, this.card);
+    this.root.append(this.card);
     parent.append(this.root);
+    // The count to what comes after a match, while it is on screen.
+    window.setInterval(() => {
+      if (this.end && this.visible && this.view === 'pause') this.showCount();
+    }, 250);
     this.refreshOnlineParts();
     this.render();
   }
 
-  // --- the stack of screens ---------------------------------------------------------------
+  // --- the tabs, and what is showing --------------------------------------------------------
 
-  private get top(): Screen {
-    return this.stack[this.stack.length - 1];
+  private get busyOnline(): boolean {
+    return this.online === 'connecting' || this.online === 'waiting' || this.online === 'playing';
   }
 
-  private go(screen: Screen): void {
-    if (this.top === screen) return;
-    this.stack.push(screen);
+  /** What the open tab is showing. */
+  private get view(): View {
+    switch (this.tab) {
+      case 'match':
+        return 'pause';
+      case 'settings':
+        return 'settings';
+      case 'solo':
+        return 'solo';
+      case 'multi':
+        return this.busyOnline ? 'lobby' : this.multiView === 'create' ? 'create' : 'multi';
+    }
+  }
+
+  private setTab(tab: Tab): void {
+    if (this.tabButtons.get(tab)?.disabled) return;
+    this.tab = tab;
     this.setNote('');
     this.render();
   }
 
-  private back(): void {
-    if (this.stack.length > 1) this.stack.pop();
-    this.setNote('');
-    this.render();
-  }
-
-  private reset(stack: Screen[]): void {
-    // (Settings open on top of whatever is underneath stay open over the new one.)
-    this.stack = this.top === 'settings' && stack[stack.length - 1] !== 'settings' ? [...stack, 'settings'] : [...stack];
+  private closeCreate(): void {
+    this.multiView = 'list';
     this.render();
   }
 
   private render(): void {
-    const top = this.top;
-    for (const [name, screen] of this.screens) screen.classList.toggle('hidden', name !== top);
-    this.gear.classList.toggle('hidden', top === 'settings');
-    this.card.dataset.screen = top;
-    if (top === 'pause') this.showPause();
-    if (top === 'multi' || top === 'create') this.refreshOnlineParts();
+    const view = this.view;
+    for (const [name, v] of this.views) v.classList.toggle('hidden', name !== view);
+    for (const [tab, b] of this.tabButtons) {
+      // In a match: the match, and settings. Otherwise: what to play, and settings.
+      b.classList.toggle('hidden', this.paused ? tab !== 'match' && tab !== 'settings' : tab === 'match');
+      b.classList.toggle('on', tab === this.tab);
+      b.setAttribute('aria-selected', String(tab === this.tab));
+    }
+    // (Waiting for an online game, single player is not to be had.)
+    this.tabButtons.get('solo')!.disabled = this.busyOnline;
+    this.tabButtons.get('match')!.textContent = this.paused ? MODE_NAMES[this.sessionMode ?? this.settings.mode] : 'Match';
+    this.card.dataset.view = view;
+    if (view === 'pause') this.showPause();
+    if (view === 'multi' || view === 'create') this.refreshOnlineParts();
   }
 
-  /** A screen, with its heading and (further in than the first) a way back. */
-  private screen(title: string, back: boolean, sub = ''): [HTMLDivElement, HTMLDivElement] {
+  /** A sub-page, with its heading and a way back. */
+  private screen(title: string, back: () => void, sub = ''): HTMLDivElement {
     const screen = el('div', 'screen');
     const head = el('div', 'screen-head');
-    if (back) {
-      const b = el('button', 'back', '← Back');
-      b.type = 'button';
-      b.addEventListener('click', () => this.back());
-      head.append(b);
-    }
+    const b = el('button', 'back', '← Back');
+    b.type = 'button';
+    b.addEventListener('click', back);
     const titles = el('div', 'screen-titles');
     titles.append(el('h2', 'screen-title', title));
     if (sub) titles.append(el('div', 'menu-sub', sub));
-    head.append(titles);
+    head.append(b, titles);
     screen.append(head);
-    return [screen, head];
-  }
-
-  // --- home ---------------------------------------------------------------------------------
-
-  private buildHome(): HTMLDivElement {
-    const screen = el('div', 'screen home');
-    const titles = el('div', 'home-titles');
-    titles.append(el('h1', '', 'THE PIT'), el('div', 'menu-sub', SUBTITLE));
-    this.loadingLine = el('div', 'loading-line', 'Building arena…');
-
-    const choices = el('div', 'choices');
-    const choice = (name: string, about: string, go: Screen): [HTMLButtonElement, HTMLSpanElement] => {
-      const b = el('button', 'choice');
-      b.type = 'button';
-      const text = el('span', 'choice-about', about);
-      b.append(el('span', 'choice-name', name), text);
-      b.addEventListener('click', () => {
-        if (!b.disabled) this.go(go);
-      });
-      choices.append(b);
-      return [b, text];
-    };
-    [this.soloChoice] = choice('Single player', 'Deathmatch and battle royales against bots.', 'solo');
-    [this.multiChoice, this.multiAbout] = choice('Multiplayer', 'Join a game, or make one for your friends.', 'multi');
-    this.soloChoice.disabled = true;
-    this.multiChoice.disabled = true;
-    screen.append(titles, choices, this.loadingLine);
     return screen;
   }
 
   // --- single player ------------------------------------------------------------------------
 
   private buildSolo(): HTMLDivElement {
-    const [screen] = this.screen('Single player', true);
+    const screen = el('div', 'screen');
 
     const modes = el('div', 'modes');
     const showMode = (): void => {
       for (const b of modes.children) b.classList.toggle('on', (b as HTMLElement).dataset.value === this.settings.mode);
     };
-    for (const [value, about] of MODES) {
+    for (const value of MODES) {
       const b = el('button', 'mode');
       b.type = 'button';
       b.dataset.value = value;
-      b.append(el('span', 'mode-name', MODE_NAMES[value]), el('span', 'mode-about', about));
+      b.append(el('span', 'mode-name', MODE_NAMES[value]));
       b.addEventListener('click', () => {
         this.settings.mode = value;
         showMode();
@@ -276,10 +295,8 @@ export class Menu {
     showMode();
 
     const skill = el('div', 'segmented');
-    const about = el('div', 'field-hint');
     const showSkill = (): void => {
       for (const b of skill.children) b.classList.toggle('on', ((b as HTMLElement).dataset.value === 'hard') === this.settings.hardBots);
-      about.textContent = this.settings.hardBots ? BOTS[1][3] : BOTS[0][3];
     };
     for (const [value, name] of [
       ['regular', 'Regular'],
@@ -306,7 +323,7 @@ export class Menu {
     });
 
     const form = el('div', 'form');
-    form.append(this.field('Mode', modes), this.field('Bot difficulty', skill, about));
+    form.append(this.field('Mode', modes), this.field('Bot difficulty', skill));
     const actions = el('div', 'form-actions');
     actions.append(this.playButton);
     screen.append(form, actions);
@@ -324,7 +341,7 @@ export class Menu {
   // --- multiplayer: the games there are -----------------------------------------------------
 
   private buildMulti(): HTMLDivElement {
-    const [screen] = this.screen('Multiplayer', true);
+    const screen = el('div', 'screen');
 
     // What you are called, where other people can see it. Kept, so it is typed once.
     const name = textInput('', NAME_MAX, 'Player');
@@ -344,13 +361,18 @@ export class Menu {
     this.newGameButton = el('button', 'ghost accent', '+ Create game');
     this.newGameButton.type = 'button';
     this.newGameButton.addEventListener('click', () => {
-      if (!this.newGameButton.disabled) this.go('create');
+      if (this.newGameButton.disabled) return;
+      this.multiView = 'create';
+      this.render();
     });
     head.append(label, this.newGameButton);
     this.fullNote = el('div', 'online-note full-note hidden', 'This server has as many games as it can run. Join one of them.');
     this.gamesBox = el('div', 'games');
 
-    screen.append(nameRow, head, this.fullNote, this.gamesBox);
+    this.multiOn = el('div');
+    this.multiOn.append(nameRow, head, this.fullNote, this.gamesBox);
+    this.multiOff = el('div', 'games-empty hidden', 'Multiplayer is not available on this server.');
+    screen.append(this.multiOn, this.multiOff);
     this.showGames();
     return screen;
   }
@@ -367,8 +389,8 @@ export class Menu {
     const full = this.games?.full === true;
     this.newGameButton.disabled = !idle || full;
     this.fullNote.classList.toggle('hidden', !full);
-    this.multiChoice.disabled = !this.ready || this.online === 'hidden';
-    this.multiAbout.textContent = this.online === 'hidden' ? 'Not available on this server.' : 'Join a game, or make one for your friends.';
+    this.multiOn.classList.toggle('hidden', this.online === 'hidden');
+    this.multiOff.classList.toggle('hidden', this.online !== 'hidden');
     this.refreshCreate();
     this.showGames();
   }
@@ -412,7 +434,7 @@ export class Menu {
   // --- multiplayer: making a game -----------------------------------------------------------
 
   private buildCreate(): HTMLDivElement {
-    const [screen] = this.screen('Create a game', true, `Up to ${NET_PLAYERS} players. It shows in everyone's list until the last person leaves.`);
+    const screen = this.screen('Create a game', () => this.closeCreate(), `Up to ${NET_PLAYERS} players. It shows in everyone's list until the last person leaves.`);
     const form = el('form', 'form');
     form.noValidate = true;
     form.addEventListener('submit', (e) => {
@@ -430,7 +452,7 @@ export class Menu {
     for (const mode of NET_MODES) {
       const b = el('button', 'mode');
       b.type = 'button';
-      b.append(el('span', 'mode-name', MODE_NAMES[mode]), el('span', 'mode-about', MODES.find(([m]) => m === mode)?.[1] ?? ''));
+      b.append(el('span', 'mode-name', MODE_NAMES[mode]));
       b.addEventListener('click', () => {
         this.hostMode = mode;
         this.refreshCreate();
@@ -440,7 +462,6 @@ export class Menu {
     }
 
     const bots = el('div', 'segmented');
-    this.botsAbout = el('div', 'field-hint');
     for (const [name, on, hard] of BOTS) {
       const b = el('button', '', name);
       b.type = 'button';
@@ -464,7 +485,7 @@ export class Menu {
     });
     this.createSummary = el('div', 'field-hint create-summary');
 
-    form.append(this.field('Game name', input, nameHint), this.field('Mode', modes), this.field('Bots', bots, this.botsAbout));
+    form.append(this.field('Game name', input, nameHint), this.field('Mode', modes), this.field('Bots', bots));
     const actions = el('div', 'form-actions');
     actions.append(this.createSummary, this.createButton);
     form.append(actions);
@@ -480,7 +501,6 @@ export class Menu {
     const full = this.games?.full === true;
     this.createButton.disabled = !idle || full;
     this.gameNameInput.disabled = !idle;
-    this.botsAbout.textContent = BOTS.find(([, on, hard]) => on === this.hostBots && (!on || hard === this.hostHard))?.[3] ?? '';
     const start =
       this.hostMode === 'deathmatch'
         ? 'Under way as soon as it is made: people join and leave at any time.'
@@ -493,7 +513,8 @@ export class Menu {
   // --- multiplayer: the lobby ---------------------------------------------------------------
 
   private buildLobby(): HTMLDivElement {
-    const [screen] = this.screen('Lobby', false);
+    const screen = el('div', 'screen');
+    screen.append(el('div', 'field-label', 'Lobby'));
     this.lobbyBox = el('div', 'online-status');
     screen.append(this.lobbyBox);
     return screen;
@@ -512,13 +533,19 @@ export class Menu {
       this.gameLabel = '';
       this.lobby = null;
     }
-    const busy = (s: OnlineState): boolean => s === 'connecting' || s === 'waiting' || s === 'playing';
     // Back from a game: the menu opens on the list of games, until something else is played.
-    if (state === 'idle' && busy(was)) this.landing = ['home', 'multi'];
+    if (state === 'idle' && (was === 'connecting' || was === 'waiting' || was === 'playing')) {
+      this.landing = 'multi';
+      this.multiView = 'list';
+    }
     this.refreshOnlineParts();
     this.showLobby();
-    if ((state === 'connecting' || state === 'waiting') && this.visible) this.reset(['lobby']);
-    if (this.top === 'pause') this.showPause();
+    // Into a game's lobby: that is what the menu shows (settings aside).
+    if ((state === 'connecting' || state === 'waiting') && this.visible) {
+      this.paused = false;
+      if (this.tab !== 'settings') this.tab = 'multi';
+    }
+    this.render();
   }
 
   /** What is going on in the lobby, and what there is to do about it. */
@@ -586,24 +613,76 @@ export class Menu {
     this.pauseTitle = el('h1', 'pause-title');
     this.pauseSub = el('div', 'menu-sub');
     this.pauseStack = el('div', 'stack');
-    screen.append(this.pauseKicker, this.pauseTitle, this.pauseSub, this.pauseStack);
+    this.pauseStats = el('div', 'pause-stats');
+    this.pauseCount = el('div', 'pause-count');
+    screen.append(this.pauseKicker, this.pauseTitle, this.pauseSub, this.pauseStats, this.pauseCount, this.pauseStack);
     return screen;
+  }
+
+  /** How the match ended for you (null as the next begins), and how it went. */
+  setResult(result: { title: string; sub: string } | null, stats: MatchStats | null = null): void {
+    this.result = result;
+    this.stats = result ? stats : null;
+    if (this.view === 'pause') this.showPause();
+  }
+
+  /** Online: the match is decided, and this is what comes after it (null once it has). */
+  setEnd(end: MatchEnd | null): void {
+    this.end = end;
+    if (this.view === 'pause') this.showPause();
+  }
+
+  private showCount(): void {
+    const end = this.end;
+    if (!end) {
+      this.pauseCount.textContent = '';
+      return;
+    }
+    const left = Math.max(0, Math.ceil((end.deadline - performance.now()) / 1000));
+    const what = end.next === 'lobby' ? `Back to the lobby in ${left} s` : `Next match in ${left} s`;
+    this.pauseCount.textContent = end.host || end.next === 'lobby' ? what : `${what}  ·  or when ${end.by} starts it`;
   }
 
   /** The pause menu for the match behind it: what it is, and what can be done about it. */
   private showPause(): void {
     const mode = this.sessionMode ?? this.settings.mode;
     const net = this.online === 'playing';
-    const over = this.sessionOver;
-    this.pauseKicker.textContent = over ? 'Match over' : net ? 'Online  ·  the match goes on' : 'Paused';
-    this.pauseTitle.textContent = MODE_NAMES[mode];
-    this.pauseSub.textContent = net ? `Multiplayer  ·  ${this.gameLabel || 'online game'}` : `Single player  ·  ${this.settings.hardBots ? 'hard bots' : 'regular bots'}`;
+    const end = net ? this.end : null;
+    // Online, it is over when the server says the match is decided; until then, out of it, you watch.
+    const over = net ? end !== null : this.sessionOver;
+    const result = over || this.sessionOver ? this.result : null;
+    const where = net ? `Multiplayer  ·  ${this.gameLabel || 'online game'}` : `Single player  ·  ${this.settings.hardBots ? 'hard bots' : 'regular bots'}`;
+    this.pauseKicker.textContent = over ? `Match over  ·  ${MODE_NAMES[mode]}` : net ? `${MODE_NAMES[mode]}  ·  the match goes on` : `Paused  ·  ${MODE_NAMES[mode]}`;
+    this.pauseTitle.textContent = result ? result.title : MODE_NAMES[mode];
+    this.pauseSub.textContent = result ? `${result.sub}  ·  ${where}` : where;
+    this.card.classList.toggle('match-over', over);
+
+    // How it went, in the headline numbers.
+    this.pauseStats.replaceChildren();
+    if (result && this.stats) {
+      const tiles = el('div', 'stat-tiles');
+      for (const [label, value] of this.stats.tiles) {
+        const tile = el('div', 'stat-tile');
+        tile.append(el('b', '', value), el('span', '', label));
+        tiles.append(tile);
+      }
+      this.pauseStats.append(tiles);
+    }
+    this.showCount();
 
     const items: [string, string, () => void][] = [];
-    if (over) items.push([net ? 'Play again' : 'New match', 'play', () => this.cb.onNewMatch()]);
-    else items.push(['Resume', 'play', () => this.cb.onPlay()]);
-    if (!net && !over) items.push(['Restart', '', () => this.cb.onNewMatch()]);
-    items.push(['Settings', '', () => this.go('settings')]);
+    if (net && end) {
+      // What comes next: another match (whoever runs the game says when), or back to the lobby.
+      if (end.host) items.push([end.next === 'lobby' ? 'Start another match' : 'Play again', 'play', () => this.cb.onNewMatch()]);
+      if (end.next === 'lobby') items.push(['Back to lobby', end.host ? '' : 'play', () => this.cb.onBackToLobby()]);
+      else if (!end.host) items.push(['Resume', 'play', () => this.cb.onPlay()]);
+    } else if (over) {
+      items.push(['New match', 'play', () => this.cb.onNewMatch()]);
+    } else {
+      items.push([net && this.sessionOver ? 'Watch' : 'Resume', 'play', () => this.cb.onPlay()]);
+      if (!net) items.push(['Restart', '', () => this.cb.onNewMatch()]);
+    }
+    items.push(['Settings', '', () => this.setTab('settings')]);
     items.push([
       net ? 'Leave game' : 'Leave match',
       'danger',
@@ -613,7 +692,7 @@ export class Menu {
           return;
         }
         // Back to the single-player choices.
-        this.landing = ['home', 'solo'];
+        this.landing = 'solo';
         this.cb.onLeave();
       },
     ]);
@@ -630,7 +709,7 @@ export class Menu {
   // --- settings -----------------------------------------------------------------------------
 
   private buildSettings(): HTMLDivElement {
-    const [screen] = this.screen('Settings', true);
+    const screen = el('div', 'screen');
     const form = el('div', 'settings');
     const s = this.settings;
     const numeric = (label: string, key: keyof typeof SETTING_RANGE, format: (v: number) => string): void => {
@@ -811,15 +890,11 @@ export class Menu {
   setLoading(fraction: number | null): void {
     if (fraction === null) {
       this.ready = true;
-      this.loadingLine.classList.add('hidden');
-      this.soloChoice.disabled = false;
       this.playButton.disabled = false;
       this.playButton.textContent = 'Play';
       this.refreshOnlineParts();
     } else {
-      const text = `Building arena… ${Math.round(fraction * 100)}%`;
-      this.loadingLine.textContent = text;
-      this.playButton.textContent = text;
+      this.playButton.textContent = `Building arena… ${Math.round(fraction * 100)}%`;
     }
   }
 
@@ -835,17 +910,25 @@ export class Menu {
   show(paused: boolean, sessionMode: GameMode | null = null, sessionOver = false): void {
     this.sessionMode = sessionMode;
     this.sessionOver = sessionOver;
-    if (this.online === 'connecting' || this.online === 'waiting') this.reset(['lobby']);
-    else if (paused) this.reset(['pause']);
-    else this.reset(this.landing);
+    const lobby = this.online === 'connecting' || this.online === 'waiting';
+    this.paused = paused && !lobby;
+    if (lobby) this.tab = 'multi';
+    else if (paused) this.tab = 'match';
+    else {
+      this.tab = this.landing;
+      this.multiView = 'list';
+    }
+    this.render();
     this.shownAt = performance.now();
     this.root.classList.remove('hidden');
+    document.body.classList.add('menu-up');
   }
 
   hide(): void {
     this.root.classList.add('hidden');
-    // Off to play single player: the menu after it opens where that was chosen from.
-    if (this.top === 'solo') this.landing = ['home', 'solo'];
+    document.body.classList.remove('menu-up');
+    // Off to play: the menu after it opens on the tab that was chosen from.
+    if (!this.paused && (this.tab === 'solo' || this.tab === 'multi')) this.landing = this.tab;
   }
 
   get visible(): boolean {

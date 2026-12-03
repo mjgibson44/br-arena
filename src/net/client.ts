@@ -98,9 +98,13 @@ export class NetClient {
     private readonly now: () => number,
   ) {}
 
+  /** Which match the server says this is: sent with every command, so none is taken for the wrong one. */
+  private match: number | undefined;
+
   /** A match is starting, in `world`: built here from what the server said it was made of. */
-  attach(world: World, slot: number, who: Who): void {
+  attach(world: World, slot: number, who: Who, match?: number): void {
     this.world = world;
+    this.match = match;
     this.slot = slot;
     this.side = world.adopt(slot);
     this.setWho(who);
@@ -254,6 +258,7 @@ export class NetClient {
     if (!this.out.length) return;
     // (With it, when the picture of everybody else on this screen is from: shots are judged against that.)
     const msg: ClientMsg = { t: 'cmd', c: this.out };
+    if (this.match !== undefined) msg.m = this.match;
     if (this.shown !== null) msg.v = Math.round((this.shown / TICK_DT) * 10) / 10;
     this.link.send(msg);
     this.out = [];
@@ -262,6 +267,12 @@ export class NetClient {
   /** The match is decided: ask for another. */
   again(): void {
     this.link.send({ t: 'again' });
+  }
+
+  /** The match is decided: out of it, and back to the game's lobby. */
+  toLobby(): void {
+    this.detach();
+    this.link.send({ t: 'lobby' });
   }
 
   // --- an account of the world arrives ------------------------------------------------
