@@ -1,0 +1,89 @@
+# The Xcode project is generated from this file:  xcodegen generate  (in this folder).
+name: ThePit
+options:
+  bundleIdPrefix: com.brarena
+  deploymentTarget:
+    macOS: "14.0"
+    tvOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    PRODUCT_NAME: The Pit
+    PRODUCT_MODULE_NAME: ThePit
+    PRODUCT_BUNDLE_IDENTIFIER: com.brarena.thepit
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+  configs:
+    Debug:
+      # The simulation is arithmetic from end to end: without the optimizer it cannot keep time.
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
+targets:
+  ThePit-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - path: ThePit
+        excludes:
+          - "Render/Shaders.metal"
+          - "App/*.plist"
+      # The shaders are compiled when the game starts, so the file goes in the bundle as it is
+      # (copied, not put through Xcode's own Metal compiler, which is a separate download).
+      - path: ThePit/Render/Shaders.metal
+        buildPhase:
+          copyFiles:
+            destination: resources
+    info:
+      path: ThePit/App/Info-macOS.plist
+      properties:
+        CFBundleDisplayName: The Pit
+        LSApplicationCategoryType: public.app-category.action-games
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        NSSupportsAutomaticGraphicsSwitching: true
+        GCSupportsControllerUserInteraction: true
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+    scheme: {}
+  ThePit-tvOS:
+    type: application
+    platform: tvOS
+    sources:
+      - path: ThePit
+        excludes:
+          - "Render/Shaders.metal"
+          - "App/*.plist"
+      - path: ThePit/Render/Shaders.metal
+        buildPhase:
+          copyFiles:
+            destination: resources
+    info:
+      path: ThePit/App/Info-tvOS.plist
+      properties:
+        CFBundleDisplayName: The Pit
+        LSApplicationCategoryType: public.app-category.action-games
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UIUserInterfaceStyle: Dark
+        UILaunchScreen: {}
+        GCSupportsControllerUserInteraction: true
+        GCSupportedGameControllers:
+          - ProfileName: ExtendedGamepad
+          - ProfileName: MicroGamepad
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "3"
+        CODE_SIGN_STYLE: Automatic
+    scheme: {}

@@ -1,0 +1,11 @@
+# Swift Package Manager (the simulation's command-line tool)
+.build/
+.swiftpm/
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+.DS_Store
