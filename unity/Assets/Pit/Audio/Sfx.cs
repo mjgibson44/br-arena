@@ -123,14 +123,21 @@ namespace Pit.Audio
         // --- Weapons ---
 
         /// <summary>A weapon firing: your own (no position), or someone else's out in the world.</summary>
-        public void Fire(int weapon, Vec3 at = null)
+        /// <summary>`cls` is the class of whoever fired: each class's weapons have their own sound.</summary>
+        public void Fire(int weapon, Vec3 at = null, int cls = Classes.Rocket)
         {
-            synth.Fire(weapon, at);
+            synth.Fire(weapon, at, cls);
         }
 
-        public void Impact(int weapon, Vec3 at)
+        public void Impact(int weapon, Vec3 at, int cls = Classes.Rocket)
         {
-            synth.Impact(weapon, at);
+            synth.Impact(weapon, at, cls);
+        }
+
+        /// <summary>A Heavy's shell coming off something.</summary>
+        public void Bounce(Vec3 at, double speed)
+        {
+            synth.Bounce(at, speed);
         }
 
         // --- Feedback ---

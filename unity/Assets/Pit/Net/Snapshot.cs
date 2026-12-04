@@ -225,7 +225,7 @@ namespace Pit.Net
             Body(
                 w,
                 p.Origin.X,
-                p.Origin.Y + Consts.GlideHover,
+                p.Origin.Y + world.EyeHeight(),
                 p.Origin.Z,
                 p.Velocity,
                 p.Health,

@@ -2,13 +2,16 @@
 // fast they get about under their own power, and what their two weapons do.
 //
 //   Rocket Guy  the one everybody was before there were classes: the numbers the rest are told from
-//   Light       smaller, quicker and frailer; quick shots that do less
-//   Sniper      tall and narrow; a blast that is there almost as it is fired and has to hit, and a
+//   Light       small, quick and frail; quick shots that do less, and a good many more of them
+//   Sniper      very tall and very narrow; a blast that is there almost as it is fired and has to
+//               hit, and no repeater at all: the other trigger is a scope
+//   Heavy       far the biggest, slow and hard to shift; a shell that comes off the ground and goes
+//               off a moment later (or at once, on anyone it hits) over a very wide splash, and a
 //               slow, heavy repeater
-//   Heavy       big, slow and hard to shift; slow shots that do a great deal, over a wide splash
 //
-// Everyone still has the same two triggers: the blast on one, the repeater (which runs hot) on the
-// other. A class changes the numbers, not the buttons.
+// Everyone has the same two triggers: the blast on one, the repeater (which runs hot) on the
+// other. A class changes the numbers, not the buttons: all but the Sniper, who has nothing on the
+// second and looks down a scope with it instead.
 //
 // (The web version has no classes. A world in which everyone is a Rocket Guy is that version's
 // world, number for number: its weapons and its movement are the world's own, untouched.)
@@ -28,6 +31,11 @@ namespace Pit.Sim
         /// Zero for a round one.
         /// </summary>
         public double Tall;
+        /// <summary>
+        /// How far above its feet its middle is: where it sees and fires from, and what a shot is
+        /// aimed at. Enough that the whole of what is drawn for it clears the ground.
+        /// </summary>
+        public double Hover;
         /// <summary>What its health starts at, and settles back to.</summary>
         public double Health;
         /// <summary>How fast it gets about under its own power, as a multiple of the Rocket Guy's.</summary>
@@ -36,6 +44,8 @@ namespace Pit.Sim
         public double Mass;
         /// <summary>Its blast and its repeater.</summary>
         public WeaponDef[] Weapons;
+        /// <summary>It has a scope where the others have a repeater: the second trigger fires nothing.</summary>
+        public bool Scope;
         /// <summary>How it moves.</summary>
         public GlideTuning Glide;
     }
@@ -78,10 +88,14 @@ namespace Pit.Sim
         public static ClassDef[] Build(WeaponDef[] weapons, GlideTuning glide)
         {
             var all = new ClassDef[Count];
-            all[Rocket] = new ClassDef { Id = Rocket, Name = Names[Rocket], Radius = Consts.GlideRadius, Tall = 0, Health = Consts.PlayerMaxHealth, Pace = 1, Mass = 1, Weapons = weapons, Glide = glide };
-            all[Light] = new ClassDef { Id = Light, Name = Names[Light], Radius = 1.3, Tall = 0, Health = 150, Pace = 1.25, Mass = 0.85 };
-            all[Sniper] = new ClassDef { Id = Sniper, Name = Names[Sniper], Radius = 1.2, Tall = 0.75, Health = Consts.PlayerMaxHealth, Pace = 1, Mass = 1 };
-            all[Heavy] = new ClassDef { Id = Heavy, Name = Names[Heavy], Radius = 2.0, Tall = 0, Health = 300, Pace = 0.8, Mass = 1.4 };
+            all[Rocket] = new ClassDef { Id = Rocket, Name = Names[Rocket], Radius = Consts.GlideRadius, Tall = 0, Hover = Consts.GlideHover, Health = Consts.PlayerMaxHealth, Pace = 1, Mass = 1, Weapons = weapons, Glide = glide };
+            // Each is its own size and no other's: the Light under three quarters of the Rocket
+            // Guy across, the Heavy nearly twice him, and the Sniper not much over half as wide
+            // and well over half as high again. (The tall and the big ride higher, to clear the
+            // ground.)
+            all[Light] = new ClassDef { Id = Light, Name = Names[Light], Radius = 1.15, Tall = 0, Hover = Consts.GlideHover, Health = 150, Pace = 1.25, Mass = 0.85 };
+            all[Sniper] = new ClassDef { Id = Sniper, Name = Names[Sniper], Radius = 0.9, Tall = 1.7, Hover = 3.0, Health = Consts.PlayerMaxHealth, Pace = 1, Mass = 1, Scope = true };
+            all[Heavy] = new ClassDef { Id = Heavy, Name = Names[Heavy], Radius = 3.0, Tall = 0, Hover = 2.7, Health = 300, Pace = 0.8, Mass = 1.4 };
             for (int i = 1; i < Count; i++)
             {
                 all[i].Weapons = new[] { weapons[Consts.WRocket].Clone(), weapons[Consts.WOrb].Clone() };
@@ -108,7 +122,10 @@ namespace Pit.Sim
                 switch (i)
                 {
                     case Light:
-                        // Quicker shots that do less.
+                        // Quicker shots that do less, and more of them: five blasts for the
+                        // Rocket Guy's three, and ten of the repeater's for his seven.
+                        blast.Refire *= 0.6;
+                        pulse.Refire *= 0.7;
                         blast.Speed *= 1.3;
                         blast.Damage *= 0.75;
                         blast.SplashDamage *= 0.75;
@@ -116,25 +133,27 @@ namespace Pit.Sim
                         pulse.Damage *= 0.75;
                         break;
                     case Sniper:
-                        // The blast: three times as fast, half as much again when it lands, good
-                        // out to a long way, and next to no splash. It has to hit.
-                        blast.Speed *= 3;
-                        blast.Damage *= 1.5;
+                        // The blast: eight times as fast, two thirds as much again when it lands,
+                        // good out to a very long way, hardly falling, and next to no splash. It
+                        // has to hit. (There is no repeater: see Scope.)
+                        blast.Speed *= 8;
+                        blast.Damage *= 1.65;
                         blast.SplashDamage *= 0.3;
                         blast.SplashRadius *= 0.25;
-                        blast.Range *= 2.5;
-                        blast.Drop *= 0.5;
-                        // The repeater: half as often, and each one worth nearly two.
-                        pulse.Refire *= 2;
-                        pulse.Damage *= 1.8;
-                        pulse.Range *= 1.5;
+                        blast.Range *= 3;
+                        blast.Drop *= 0.35;
                         break;
                     case Heavy:
-                        // The blast: slow, heavy, and wide.
+                        // The blast: a slow, heavy shell. It goes off on anyone it hits; off the
+                        // ground or a wall it comes away low and slow, and goes off a moment
+                        // later, over twice the Rocket Guy's splash.
                         blast.Speed *= 0.7;
                         blast.Damage *= 1.4;
                         blast.SplashDamage *= 1.4;
-                        blast.SplashRadius *= 1.5;
+                        blast.SplashRadius *= 2.0;
+                        blast.Fuse = 0.7;
+                        blast.Bounce = 0.25;
+                        blast.Skid = 0.35;
                         // The repeater: slower to fire and slower to arrive, and twice the weight.
                         pulse.Refire *= 1.6;
                         pulse.Speed *= 0.75;
@@ -201,12 +220,41 @@ namespace Pit.Sim
         /// </summary>
         public static double SegmentBody(ClassDef k, double sx, double sy, double sz, double ex, double ey, double ez, double cx, double cy, double cz, double reach)
         {
-            if (k.Tall <= 0) return Collision.SegmentSphere(sx, sy, sz, ex, ey, ez, cx, cy, cz, k.Radius + reach);
-            double top = Collision.SegmentSphere(sx, sy, sz, ex, ey, ez, cx, cy + k.Tall, cz, k.Radius + reach);
-            double bottom = Collision.SegmentSphere(sx, sy, sz, ex, ey, ez, cx, cy - k.Tall, cz, k.Radius + reach);
-            if (top < 0) return bottom;
-            if (bottom < 0) return top;
-            return Math.Min(top, bottom);
+            double r = k.Radius + reach;
+            if (k.Tall <= 0) return Collision.SegmentSphere(sx, sy, sz, ex, ey, ez, cx, cy, cz, r);
+            // A tall one is an upright rod with round ends. The ends first:
+            double best = Collision.SegmentSphere(sx, sy, sz, ex, ey, ez, cx, cy + k.Tall, cz, r);
+            double bottom = Collision.SegmentSphere(sx, sy, sz, ex, ey, ez, cx, cy - k.Tall, cz, r);
+            if (best < 0 || (bottom >= 0 && bottom < best)) best = bottom;
+            // ...then the side between them: where the move first comes within reach of the
+            // upright through the middle, if that is no higher or lower than the two ends are.
+            double dx = ex - sx;
+            double dz = ez - sz;
+            double mx = sx - cx;
+            double mz = sz - cz;
+            double c = mx * mx + mz * mz - r * r;
+            double side = -1;
+            if (c <= 0)
+            {
+                side = 0;
+            }
+            else
+            {
+                double a = dx * dx + dz * dz;
+                double b = mx * dx + mz * dz;
+                double disc = b * b - a * c;
+                if (a > 1e-12 && b < 0 && disc >= 0)
+                {
+                    double t = (-b - Math.Sqrt(disc)) / a;
+                    if (t <= 1) side = t;
+                }
+            }
+            if (side >= 0)
+            {
+                double y = sy + (ey - sy) * side - cy;
+                if (y >= -k.Tall && y <= k.Tall && (best < 0 || side < best)) best = side;
+            }
+            return best;
         }
 
         /// <summary>How far (px, py, pz) is from the outside of a body of this class whose middle is at c: never less than 0.</summary>

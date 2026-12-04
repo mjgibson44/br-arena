@@ -669,6 +669,13 @@ namespace Pit.App
             double x0 = W / 2 - (w0 + 16 + w1) / 2;
             // The burst: dark until it is back, with the seconds to go; then lit.
             Tile(0, x0 + w0 / 2, top, m.BurstDone, m.BurstReady, false, !m.BurstReady, m.BurstFlipAt, m.BurstText, m.BurstLabel);
+            // The scope, for a Sniper: lit while it is magnifying, and saying how much.
+            if (m.Scope)
+            {
+                int step = m.ZoomStep >= 0 && m.ZoomStep < HudModel.ZoomTexts.Length ? m.ZoomStep : 0;
+                Tile(2, x0 + w0 + 16 + w1 / 2, top, 1, step > 0, false, false, m.ScopeFlipAt, HudModel.ZoomTexts[step], m.PulseLabel);
+                return;
+            }
             // The repeater: lit while it will fire, a shadow creeping round as it heats; locked out, red, when it has overheated.
             Tile(1, x0 + w0 + 16 + w1 / 2, top, m.HeatDone, !m.HeatOver, m.HeatOver, m.HeatOver, m.HeatFlipAt, m.HeatText, m.PulseLabel);
         }
@@ -708,7 +715,7 @@ namespace Pit.App
             }
             uint iconColor = UiColor.Fade(ready ? TileReadyIcon : over ? Low : TileIcon, busy ? 0.22 : 1);
             if (index == 0) UiIcons.Bolt(d, cx - 20, cy - 20, 40, iconColor);
-            else UiIcons.Pulse(d, cx - 20, cy - 20, 40, iconColor);
+            else if (index == 1) UiIcons.Pulse(d, cx - 20, cy - 20, 40, iconColor);
             // The shadow: all of the tile at first, and less of it, clockwise from the top, as `done` goes to 1.
             if (done < 0.9999)
             {
@@ -718,8 +725,10 @@ namespace Pit.App
             }
             if (num.Length > 0)
             {
-                d.SetShadow(4, 1);
-                Put(num, FTileNum, cx, cy - LineH(26) / 2 + Asc(26), 0.5, over ? TileOverNum : TextColor);
+                // (The scope's tile has nothing on it but its number: dark on the lit tile, to be read.)
+                if (index == 2 && ready) d.ClearShadow();
+                else d.SetShadow(4, 1);
+                Put(num, FTileNum, cx, cy - LineH(26) / 2 + Asc(26), 0.5, over ? TileOverNum : index == 2 && ready ? TileReadyIcon : TextColor);
             }
             d.SetShadow(2, 1);
             Put(key, FTileKey, cx, y + side + 5 + Asc(10), 0.5, Dim);

@@ -628,7 +628,7 @@ namespace Pit.Net
                             GlideBody b = t.Body;
                             b.Origin.Set(x, y, z);
                             b.Velocity.Set(0, 0, 0);
-                            t.Pos.Set(x, y + Consts.GlideHover, z);
+                            t.Pos.Set(x, y + t.Hover, z);
                         }
                     }
                 }

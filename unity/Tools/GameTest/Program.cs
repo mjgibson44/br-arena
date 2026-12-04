@@ -126,8 +126,11 @@ namespace Pit.Tools
                 // smaller: a solid with no dents covers, on average, a quarter of its surface.
                 double r = BodyShapes.Reach(k);
                 double looks = area / 4 * r * r / Math.PI;
-                // (The tall box stands in for two balls, one on the other, which from most sides look 1.6 times the size of one.)
-                if (k == Looks.Pillar ? looks < 1.6 || looks > 2.0 : looks < 0.98 || looks > 1.2) wrong = "it looks " + looks.ToString("0.00", CultureInfo.InvariantCulture) + " of the size of what a shot has to hit";
+                // (The tall box stands in for a ball drawn out into a rod with round ends, PillarHigh
+                // of the ball's radius from its middle to either end: which from most sides looks
+                // that many times the size of the ball.)
+                if (k == Looks.Pillar) looks /= BodyShapes.PillarHigh;
+                if (looks < 0.98 || looks > 1.2) wrong = "it looks " + looks.ToString("0.00", CultureInfo.InvariantCulture) + " of the size of what a shot has to hit";
                 Console.WriteLine("  " + shape.Name + ": " + shape.Faces + " faces, " + shape.VertexCount + " vertices, " + looks.ToString("0.00", CultureInfo.InvariantCulture) + " of the ball's size" + (wrong != null ? "  WRONG: " + wrong : ""));
                 if (wrong != null) ok = false;
             }
@@ -161,12 +164,35 @@ namespace Pit.Tools
             must(ReferenceEquals(rocket.Weapons, w.Weapons) && ReferenceEquals(rocket.Glide, w.Glide), "the Rocket Guy is not the world's own numbers");
             must(light.Radius < rocket.Radius && light.Health < rocket.Health && Math.Abs(light.Glide.RunSpeed / rocket.Glide.RunSpeed - 1.25) < 1e-9, "the Light is not smaller, frailer and a quarter quicker");
             must(light.Weapons[0].Speed > blast.Speed && light.Weapons[0].Damage < blast.Damage && light.Weapons[1].Speed > pulse.Speed && light.Weapons[1].Damage < pulse.Damage, "the Light's shots are not quicker and weaker");
-            must(Math.Abs(sniper.Weapons[0].Speed / blast.Speed - 3) < 1e-9 && Math.Abs(sniper.Weapons[0].Damage / blast.Damage - 1.5) < 1e-9, "the Sniper's blast is not three times as fast and half as hard again");
+            must(light.Weapons[0].Refire < 0.75 * blast.Refire && light.Weapons[1].Refire < 0.75 * pulse.Refire, "the Light does not fire both a good deal more often");
+            must(Math.Abs(sniper.Weapons[0].Speed / blast.Speed - 8) < 1e-9 && Math.Abs(sniper.Weapons[0].Damage / blast.Damage - 1.65) < 1e-9, "the Sniper's blast is not eight times as fast and two thirds as hard again");
             must(sniper.Weapons[0].SplashDamage * sniper.Weapons[0].SplashRadius < 0.1 * blast.SplashDamage * blast.SplashRadius, "the Sniper's blast has much of a splash");
-            must(Math.Abs(sniper.Weapons[1].Refire / pulse.Refire - 2) < 1e-9 && sniper.Weapons[1].Damage > pulse.Damage, "the Sniper's repeater is not half as fast and heavier");
-            must(sniper.Tall > 0 && sniper.Radius < rocket.Radius, "the Sniper is not tall and narrow");
-            must(heavy.Radius > rocket.Radius && heavy.Health > rocket.Health && heavy.Glide.RunSpeed < rocket.Glide.RunSpeed, "the Heavy is not bigger, tougher and slower");
-            must(heavy.Weapons[0].Speed < blast.Speed && heavy.Weapons[0].Damage > blast.Damage && heavy.Weapons[0].SplashRadius > blast.SplashRadius, "the Heavy's blast is not slower, harder and wider");
+            must(sniper.Scope && !rocket.Scope && !light.Scope && !heavy.Scope, "the Sniper, and only the Sniper, should have a scope for a second trigger");
+            must(sniper.Tall > sniper.Radius && sniper.Radius < light.Radius && sniper.Tall + sniper.Radius > 1.5 * rocket.Radius, "the Sniper is not the narrowest of them and far the tallest");
+            must(heavy.Radius >= 1.7 * rocket.Radius && heavy.Health > rocket.Health && heavy.Glide.RunSpeed < rocket.Glide.RunSpeed, "the Heavy is not far the biggest, tougher and slower");
+            // What is drawn for each rides clear of the ground, and not far off it.
+            foreach (ClassDef k in w.Classes)
+            {
+                int solid = BodyShapes.Index(Looks.ClassShape(k.Id));
+                BodyShape drawn = BodyShapes.Build(solid);
+                double low = 0;
+                for (int i = 1; i < drawn.Positions.Length; i += 3) low = Math.Min(low, drawn.Positions[i]);
+                double clear = k.Hover + low * k.Radius * BodyShapes.Reach(solid);
+                must(clear > 0.3 && clear < 0.6, k.Name + " rides " + clear.ToString("0.00", CultureInfo.InvariantCulture) + " off the ground");
+            }
+            must(rocket.Hover == Consts.GlideHover, "the Rocket Guy does not ride where everyone used to");
+            // What is drawn for a Sniper is as high as what a shot has to hit.
+            must(Math.Abs(BodyShapes.PillarHigh - (1 + sniper.Tall / sniper.Radius)) < 0.02, "the pillar is not as high as a Sniper");
+            // A tall one is all of a piece: a shot through its middle hits it, as one through either end does, and one over the top does not.
+            {
+                double mid = Classes.SegmentBody(sniper, -10, 0, 0, 10, 0, 0, 0, 0, 0, 0);
+                double end = Classes.SegmentBody(sniper, -10, sniper.Tall + 0.5, 0, 10, sniper.Tall + 0.5, 0, 0, 0, 0, 0);
+                double over = Classes.SegmentBody(sniper, -10, sniper.Tall + sniper.Radius + 0.1, 0, 10, sniper.Tall + sniper.Radius + 0.1, 0, 0, 0, 0, 0);
+                double wide = Classes.SegmentBody(sniper, -10, 0, sniper.Radius + 0.1, 10, 0, sniper.Radius + 0.1, 0, 0, 0, 0);
+                must(Math.Abs(mid - (10 - sniper.Radius) / 20) < 1e-9 && end > mid && end < 0.5 && over < 0 && wide < 0, "a shot does not hit a Sniper's middle, or hits where there is none of it");
+            }
+            must(heavy.Weapons[0].Speed < blast.Speed && heavy.Weapons[0].Damage > blast.Damage && heavy.Weapons[0].SplashRadius >= 2 * blast.SplashRadius, "the Heavy's blast is not slower, harder and twice as wide");
+            must(heavy.Weapons[0].Fuse > 0 && blast.Fuse == 0 && light.Weapons[0].Fuse == 0 && sniper.Weapons[0].Fuse == 0, "the Heavy's blast, and only the Heavy's, should be a shell with a fuse");
             must(heavy.Weapons[1].Refire > pulse.Refire && heavy.Weapons[1].Speed < pulse.Speed && heavy.Weapons[1].Damage > pulse.Damage, "the Heavy's repeater is not slower and harder");
 
             // You are what the map says, with that health.
@@ -201,6 +227,7 @@ namespace Pit.Tools
                     must(!bot.Alive && bot.NextClass == to, "a bot changing class while up did not go down");
                     Run(w, cmd, 12);
                     must(bot.Alive && bot.Class == to && bot.Radius == w.Classes[to].Radius && bot.MaxHealth >= w.Classes[to].Health, "a bot did not come back as its new class");
+                    must(bot.Hover == w.Classes[to].Hover && Math.Abs(bot.Pos.Y - bot.Body.Origin.Y - bot.Hover) < 1e-9, "a bot's middle is not where its new class rides");
                 }
             }
 
@@ -230,6 +257,54 @@ namespace Pit.Tools
                 double speed = Math.Sqrt(shot.Vel.X * shot.Vel.X + shot.Vel.Y * shot.Vel.Y + shot.Vel.Z * shot.Vel.Z);
                 double want = world.Classes[cls].Weapons[Consts.WRocket].Speed;
                 must(Math.Abs(speed - want) < want * 0.02, Classes.Names[cls] + ": the blast leaves at " + speed.ToString("F1", CultureInfo.InvariantCulture) + ", not " + want.ToString("F1", CultureInfo.InvariantCulture));
+            }
+
+            // A Sniper's second trigger is a scope: holding it fires nothing.
+            {
+                map.PlayerClass = Classes.Sniper;
+                var world = new World(map);
+                world.BotsShoot = false;
+                var c = new UserCmd();
+                c.Ski = true;
+                c.Pulse = true;
+                bool any = false;
+                for (int i = 0; i < 90; i++)
+                {
+                    world.Step(c);
+                    foreach (Projectile pr in world.Projectiles) any = any || (pr.Active && pr.Owner == Consts.Player);
+                }
+                must(!any, "a Sniper's second trigger fired something");
+            }
+
+            // A Heavy's shell does not go off on the ground: it comes off it, and goes off when its fuse runs out.
+            {
+                map.PlayerClass = Classes.Heavy;
+                var world = new World(map);
+                world.BotsShoot = false;
+                var c = new UserCmd();
+                c.Ski = true;
+                c.Pitch = -0.45;
+                c.Attack = true;
+                world.Events.Clear();
+                double landed = -1;
+                double burst = -1;
+                for (int i = 0; i < 1200 && burst < 0; i++)
+                {
+                    world.Step(c);
+                    c.Attack = false;
+                    for (int k = 0; k < world.Events.Count; k++)
+                    {
+                        GameEvent ev = world.Events[k];
+                        if (ev.Owner != Consts.Player) continue;
+                        if (ev.Type == EventType.Bounce && landed < 0) landed = world.Time;
+                        if (ev.Type == EventType.Impact && ev.Weapon == Consts.WRocket) burst = world.Time;
+                    }
+                    world.Events.Clear();
+                }
+                double fuse = world.Classes[Classes.Heavy].Weapons[Consts.WRocket].Fuse;
+                must(landed >= 0, "a Heavy's shell fired at the ground never came off it");
+                must(burst >= 0, "a Heavy's shell never went off");
+                must(landed < 0 || burst < 0 || Math.Abs(burst - landed - fuse) < 0.05, "a Heavy's shell went off " + (burst - landed).ToString("F2", CultureInfo.InvariantCulture) + " s after it landed, not " + fuse.ToString("F2", CultureInfo.InvariantCulture));
             }
             Console.WriteLine("  classes: " + (ok ? "as they should be" : "WRONG"));
             return ok;

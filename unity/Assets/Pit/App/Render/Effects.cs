@@ -589,7 +589,8 @@ namespace Pit.App
         /// Blast orb bursting. `splashRadius` sizes the ring and shell so the damage area is readable.
         /// Every burst and wake takes a colour: whose shot it was.
         /// </summary>
-        public void Blast(Vec3 pos, Vec3 normal, bool onSurface, double splashRadius, Rgb3? color = null)
+        /// <remarks>`weight` is more than 1 for a Heavy's: more of everything, and all of it there for longer.</remarks>
+        public void Blast(Vec3 pos, Vec3 normal, bool onSurface, double splashRadius, Rgb3? color = null, double weight = 1)
         {
             var tint = new Recast(color);
             double nx = normal.X;
@@ -602,32 +603,40 @@ namespace Pit.App
             double scale = Math.Max(1, splashRadius / 3.75);
 
             Rgba glow = tint.Of(2.6, 1.7, 0.8, 1);
-            AddLight(cx, cy, cz, glow.R, glow.G, glow.B, 14 * scale, 0.55);
+            AddLight(cx, cy, cz, glow.R, glow.G, glow.B, 14 * scale * weight, 0.55 * weight);
 
             // Core flash.
-            Additive.Spawn(cx, cy, cz, 0, 0, 0, 0.13, 3 * scale, 6.5 * scale, new Rgba(1, 0.96, 0.85, 1));
+            Additive.Spawn(cx, cy, cz, 0, 0, 0, 0.13 * weight, 3 * scale, 6.5 * scale * weight, new Rgba(1, 0.96, 0.85, 1));
             // Blooms of light swelling outwards.
             double dx;
             double dy;
             double dz;
-            for (int i = 0; i < 16; i++)
+            int blooms = (int)(16 * weight);
+            for (int i = 0; i < blooms; i++)
             {
                 Hemi(nx, ny, nz, 1, out dx, out dy, out dz);
                 double s = Rand(1.5, 7) * scale;
                 Additive.Spawn(
-                    cx + dx * 0.2, cy + dy * 0.2, cz + dz * 0.2, dx * s, dy * s + 0.6, dz * s, Rand(0.22, 0.5), Rand(0.9, 1.6) * scale, Rand(2.0, 3.2) * scale,
+                    cx + dx * 0.2, cy + dy * 0.2, cz + dz * 0.2, dx * s, dy * s + 0.6, dz * s, Rand(0.22, 0.5) * weight, Rand(0.9, 1.6) * scale, Rand(2.0, 3.2) * scale,
                     tint.Of(1, 0.78, 0.4, 0.8), tint.Of(1, 0.45, 0.12, 0), 0, 3.2);
             }
             // Motes thrown clear, drifting down as they fade.
-            for (int i = 0; i < 28; i++)
+            int motes = (int)(28 * weight);
+            for (int i = 0; i < motes; i++)
             {
                 Hemi(nx, ny, nz, 1, out dx, out dy, out dz);
-                double s = Rand(7, 22) * Math.Sqrt(scale);
-                Additive.Spawn(cx, cy, cz, dx * s, dy * s + 2, dz * s, Rand(0.4, 1.1), Rand(0.12, 0.24), 0.03, tint.Of(1, 0.9, 0.6, 1), tint.Of(1, 0.5, 0.15, 0), 9, 1.4);
+                double s = Rand(7, 22) * Math.Sqrt(scale) * weight;
+                Additive.Spawn(cx, cy, cz, dx * s, dy * s + 2, dz * s, Rand(0.4, 1.1) * weight, Rand(0.12, 0.24) * weight, 0.03, tint.Of(1, 0.9, 0.6, 1), tint.Of(1, 0.5, 0.15, 0), 9, 1.4);
             }
 
-            AddShell(cx, cy, cz, splashRadius * 0.25, splashRadius, 0.32, HexOf(color, 0xffb060), 0.55);
-            if (onSurface) AddGroundRing(pos, 0.4, splashRadius, 0.36, HexOf(color, 0xffb868), 0.9);
+            AddShell(cx, cy, cz, splashRadius * 0.25, splashRadius, 0.32 * weight, HexOf(color, 0xffb060), 0.55);
+            if (onSurface) AddGroundRing(pos, 0.4, splashRadius, 0.36 * weight, HexOf(color, 0xffb868), 0.9);
+            if (weight > 1.01)
+            {
+                // A second shell and a second ring behind the first, slower: the size of it stays to be seen.
+                AddShell(cx, cy, cz, splashRadius * 0.1, splashRadius * 0.82, 0.62 * weight, HexOf(color, 0xffb060), 0.4);
+                if (onSurface) AddGroundRing(pos, 0.4, splashRadius, 0.7 * weight, HexOf(color, 0xffb868), 0.6);
+            }
         }
 
         public void PulseImpact(Vec3 pos, Vec3 normal, bool onSurface, double splashRadius, Rgb3? color = null)

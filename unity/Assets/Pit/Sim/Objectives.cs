@@ -187,7 +187,7 @@ namespace Pit.Sim
                 return false;
             }
             x = t.Pos.X;
-            y = t.Pos.Y - GLIDE_HOVER;
+            y = t.Pos.Y - t.Hover;
             z = t.Pos.Z;
             return t.Alive;
         }

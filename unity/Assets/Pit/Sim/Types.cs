@@ -258,6 +258,8 @@ namespace Pit.Sim
         PointTaken,
         /// <summary>One of those games is over: Team (who won, or -1 for a draw), Won (the player's team did).</summary>
         MatchOver,
+        /// <summary>A shell came off the ground or a wall, with its fuse running: Weapon, ProjId, Owner, Pos, Normal, Speed (into what it hit).</summary>
+        Bounce,
     }
 
     /// <summary>

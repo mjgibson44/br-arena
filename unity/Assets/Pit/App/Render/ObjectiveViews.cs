@@ -39,7 +39,7 @@ namespace Pit.App
                 if (carried)
                 {
                     // Out of the top of whoever has it, and streaming behind them.
-                    y += Consts.GlideHover;
+                    y += f.Carrier >= 0 && f.Carrier < world.Targets.Count ? world.Targets[f.Carrier].Hover : Consts.GlideHover;
                     double vx = f.Pos.X - f.Prev.X;
                     double vz = f.Pos.Z - f.Prev.Z;
                     yaw = vx * vx + vz * vz > 1e-6 ? Math.Atan2(vz, -vx) : time * 0.6;
@@ -56,7 +56,7 @@ namespace Pit.App
                 // Lying where it fell, it beats: somebody ought to do something about it.
                 double beat = f.AtHome ? 1 : 0.6 + 0.4 * Math.Sin(time * 7);
                 double dist = M.Hypot(x - eye.X, z - eye.Z);
-                double wide = Math.Max(1.6, dist * 0.004);
+                double wide = Math.Max(1.6, dist * 0.004 / Looks.Zoom);
                 for (int i = 0; i < ColumnLights; i++)
                 {
                     double u = (i + 0.5) / ColumnLights;
@@ -89,7 +89,7 @@ namespace Pit.App
                 double lit = 0.2 * flicker * haze;
                 bots.Pool(x, y + 1.2, z, 0, 1, 0, radius * 2.5, r * lit, g * lit, b * lit);
                 // The edge of it: a ring of lights, which turns slowly.
-                double dot = Math.Max(1.5, dist * 0.005);
+                double dot = Math.Max(1.5, dist * 0.005 / Looks.Zoom);
                 double turn = time * 0.12 + k;
                 for (int i = 0; i < RingLights; i++)
                 {
@@ -99,7 +99,7 @@ namespace Pit.App
                     glows.Sprite(lx, world.Terrain.Height(lx, lz) + 0.7, lz, dot, c.R, c.G, c.B, 0.5 * flicker * haze);
                 }
                 // And over the middle, to find it by.
-                double wide = Math.Max(3.2, dist * 0.007);
+                double wide = Math.Max(3.2, dist * 0.007 / Looks.Zoom);
                 for (int i = 0; i < ColumnLights; i++)
                 {
                     double u = (i + 0.5) / ColumnLights;

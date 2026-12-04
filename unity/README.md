@@ -6,11 +6,20 @@ app: deathmatch and solo battle royale against bots. Playing online is to come.
 
 It has gone on ahead of the other two in what there is to play:
 
-- **Four classes** (`Sim/Classes.cs`): Light (a diamond: small, a quarter faster, quick shots that
-  do less), Rocket Guy (the ball: the game as it always was), Sniper (a tall block: a shot three
-  times as fast that does half as much again, and hardly splashes) and Heavy (a cube: big, slow,
-  more health, slower shots that do more over a wider blast). Chosen in the menu, changed in a
-  match with 1 2 3 4, which costs you the life you are on.
+- **Four classes** (`Sim/Classes.cs`): Light (a little diamond: the smallest, a quarter faster,
+  quick shots that do less, are little diamonds themselves, and come far more often: five blasts
+  for a Rocket Guy's three), Rocket Guy (the ball: the game as it always was), Sniper (a tall thin
+  pillar, under half as wide as the ball and well over half as high again: a bolt eight times as
+  fast that does two thirds as much again and hardly splashes, drawn as a long rod; no repeater,
+  but a scope on the second trigger that goes 4×, 8× and back) and Heavy (a great cube, nearly
+  twice the ball's size: slow, more health; a big slow shell that bursts on anyone it hits but
+  comes off the ground and bursts a moment later, over twice the splash; a slow, heavy repeater).
+  Each is the size of what a shot has to hit, and they are meant to be told apart at a glance, so
+  the Heavy is by far the easiest to hit and the Sniper the hardest from the side. Each class's
+  weapons sound their own way: lower and longer the heavier they are. Chosen in the menu, changed
+  in a match with 1 2 3 4, which costs you the life you are on.
+- **Duos and Trios**: the battle royale in teams of two or three, with bots for team-mates, on a
+  bigger bowl. (These two are in the web version, and are checked against it.)
 - **Capture the Flag**, 16 a side, and **Domination**, 32 a side with five places to hold
   (`Sim/Frontier.cs`, `Sim/Objectives.cs`). Both are on Frontier, a longer map than the Dune Sea
   with a stone keep and gate at each end and things built across the middle (`Sim/Solids.cs` is
@@ -70,7 +79,7 @@ For checking a build without a hand on the mouse:
 | Option | What it does |
 | --- | --- |
 | `-pitdemo` | Start a match at once and let the game play itself. |
-| `-pitmode <deathmatch\|royale\|ctf\|domination>` | ...of this kind, for this run only (the settings are left alone). |
+| `-pitmode <deathmatch\|royale\|duos\|teams\|ctf\|domination>` | ...of this kind, for this run only (the settings are left alone). `teams` is Trios. |
 | `-pitclass <light\|rocket\|sniper\|heavy>` | ...as this class. |
 | `-pitbots <n>` | A battle royale against this many bots, to try a crowd. In a team game, this many others in all, half on each side. |
 | `-pitview <x,z,up,yaw,pitch>` | Take the picture from somewhere else than where you are: there on the map, that many metres above what is under it, looking that way (degrees: yaw 0 is towards -z, 90 towards -x; pitch below 0 is downwards). For looking at a map. |
@@ -78,7 +87,8 @@ For checking a build without a hand on the mouse:
 | `-pitshot-after <seconds>` | ...that long after the arena is ready (6 if not given). |
 | `-pitshot-size <WxH>` | ...as it would be in a window of that many pixels (`2560x1440@2` for a dense screen's two pixels to the point). 1920x1080 if there is no window to go by. |
 | `-pitwindow` | A window, whatever the settings say. |
-| `-pitparade` | Stand the bots in a row in front of you, one of each solid, to look at them. |
+| `-pitzoom <1\|2>` | As a Sniper, hold the scope at its first step (4×) or its second (8×), for a picture down it. |
+| `-pitparade` | Stand one bot of each class in a row on the ground in front of you (and hang one of each kind of shot above them), to look at them. |
 | `-pitflat` | Draw the bots as flat shapes that face you, as they were before they were solids. |
 
 The picture is drawn for the purpose rather than copied off the screen, so it works with Unity's own

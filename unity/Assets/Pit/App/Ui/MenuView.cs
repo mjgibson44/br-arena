@@ -44,8 +44,10 @@ namespace Pit.App
             "Y · Menu", "Respawn · pause",
         };
 
-        private static readonly string[] ModeNames = { "Deathmatch", "Solo Royale", "Capture the Flag", "Domination" };
-        private static readonly GameMode[] ModeOrder = { GameMode.Deathmatch, GameMode.Royale, GameMode.Ctf, GameMode.Domination };
+        private static readonly string[] ModeNames = { "Deathmatch", "Solo Royale", "Duos", "Trios", "Capture the Flag", "Domination" };
+        private static readonly GameMode[] ModeOrder = { GameMode.Deathmatch, GameMode.Royale, GameMode.Duos, GameMode.Teams, GameMode.Ctf, GameMode.Domination };
+        private const string DuosBlurb = "A battle royale in pairs  ·  sixteen teams of two on a bigger bowl  ·  your partner is a bot  ·  you cannot hurt your own side  ·  last team standing wins";
+        private const string TriosBlurb = "A battle royale in threes  ·  twelve teams of three on a bigger bowl  ·  your two team-mates are bots  ·  you cannot hurt your own side  ·  last team standing wins";
         private const string CtfBlurb = "Sixteen a side, Blue against Gold, on a longer map with a stone keep at each end. Carry their flag to your stand while yours is on it. A carrier who goes down drops it; touch your own to send it home. First to three, or ahead after fifteen minutes.";
         private const string DominationBlurb = "Thirty-two a side, Blue against Gold, on the biggest map there is. Five places to hold: stand in one with none of the other side there and it comes over to yours. Every place held scores, all the time. First to 1200, or ahead after twelve minutes.";
         private static readonly string[] Skills = { "Regular", "Hard" };
@@ -53,10 +55,10 @@ namespace Pit.App
         private static readonly string[] ClassNames = { "Light", "Rocket Guy", "Sniper", "Heavy" };
         private static readonly string[] ClassBlurbs =
         {
-            "A diamond  ·  small, and a quarter quicker under its own power  ·  150 health  ·  quick shots that do less",
+            "A little diamond  ·  the smallest, and a quarter quicker under its own power  ·  150 health  ·  quick little diamonds of shots that do less, fired far more often",
             "A ball  ·  the all-rounder  ·  200 health  ·  the Blast Orb and the Pulse Repeater as they have always been",
-            "A tall box  ·  200 health  ·  a blast three times as fast that hits half as hard again, with next to no splash: it has to hit  ·  a slow, heavy repeater",
-            "A cube  ·  big, slow and hard to shove  ·  300 health  ·  a slow blast that does more, over a wider splash  ·  a slow repeater that hits twice as hard",
+            "A tall thin pillar  ·  the narrowest and far the tallest  ·  200 health  ·  a bolt eight times as fast that hits two thirds as hard again, with next to no splash: it has to hit  ·  no repeater: the second trigger is a scope, 4× then 8× then back",
+            "A great cube  ·  far the biggest, slow and hard to shove  ·  300 health  ·  a slow shell that bursts on anyone it hits, or comes off the ground and bursts a moment later, over twice the splash  ·  a slow repeater that hits twice as hard",
         };
         private const string ClassNote = "Change class in a match with 1 2 3 4. If you are up when you do, it costs you that life.";
         private static readonly string[] Crosshairs = { "Cross", "Dot", "Circle" };
@@ -225,13 +227,18 @@ namespace Pit.App
             Label("MODE", x, y);
             y += LineH(11) + 10;
             int mode = Array.IndexOf(ModeOrder, data.Mode);
-            if (ui.Choice(IdMode, x, y, Math.Min(w, 760), ChoiceFace.Height, ModeNames, ModeNames.Length, ref mode, ChoiceFace))
+            if (ui.Choice(IdMode, x, y, w, ChoiceFace.Height, ModeNames, ModeNames.Length, ref mode, ChoiceFace))
             {
                 data.Mode = ModeOrder[mode >= 0 && mode < ModeOrder.Length ? mode : 0];
                 settings.Commit();
             }
             y += ChoiceFace.Height + 10;
-            string blurb = data.Mode == GameMode.Ctf ? CtfBlurb : data.Mode == GameMode.Domination ? DominationBlurb : data.Mode == GameMode.Deathmatch ? DeathmatchBlurb : RoyaleBlurb;
+            string blurb = data.Mode == GameMode.Ctf ? CtfBlurb
+                : data.Mode == GameMode.Domination ? DominationBlurb
+                : data.Mode == GameMode.Deathmatch ? DeathmatchBlurb
+                : data.Mode == GameMode.Duos ? DuosBlurb
+                : data.Mode == GameMode.Teams ? TriosBlurb
+                : RoyaleBlurb;
             int lines = d.TextWrap(blurb, x, y + Asc(12.5), 12.5, false, UiPaint.Dim, w, LineH(12.5));
             y += lines * LineH(12.5) + 10 + 12;
 

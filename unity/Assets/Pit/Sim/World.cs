@@ -34,6 +34,8 @@ namespace Pit.Sim
         public readonly Vec3 Prev = new Vec3();
         public readonly Vec3 Vel = new Vec3();
         public double Age;
+        /// <summary>A shell that has come off something goes off when it is this old. Nothing until it has.</summary>
+        public double GoesOff;
     }
 
     /// <summary>Something to pick up, fallen (or falling) from the sky.</summary>
@@ -222,6 +224,7 @@ namespace Pit.Sim
         private int playerHitWeapon = W_ROCKET;
         /// <summary>Filled in by Mark(): whether the one just looked up is on the ground, and when they appeared.</summary>
         private bool markGrounded;
+        private double markHover = Consts.GlideHover;
         private double markSpawnTime;
 
         // Scratch, this world's own (so that several worlds can run at once).
@@ -493,7 +496,7 @@ namespace Pit.Sim
         /// <summary>Height of the eye (and of the muzzle) above the player's origin.</summary>
         public double EyeHeight()
         {
-            return GLIDE_HOVER;
+            return Classes[Player.Class].Hover;
         }
 
         /// <summary>
@@ -656,7 +659,7 @@ namespace Pit.Sim
             if (BurstMove(b, cmd, Time >= t.BurstAt, k.Pace)) t.BurstAt = Time + Consts.BurstCooldown;
             botEnv.Tuning = k.Glide;
             Sim.Glide.Move(b, cmd, dt, botEnv);
-            t.Pos.Set(b.Origin.X, b.Origin.Y + GLIDE_HOVER, b.Origin.Z);
+            t.Pos.Set(b.Origin.X, b.Origin.Y + t.Hover, b.Origin.Z);
             t.Vel.Copy(b.Velocity);
             UpdateGun(t, cmd, dt, t.Id);
         }
@@ -809,6 +812,9 @@ namespace Pit.Sim
             t.Class = t.NextClass;
             ClassDef k = Classes[t.Class];
             t.Radius = k.Radius;
+            // (Its middle goes up or down with it: its feet stay where they are.)
+            t.Pos.Y += k.Hover - t.Hover;
+            t.Hover = k.Hover;
             t.MaxHealth = k.Health;
             t.Health = t.MaxHealth;
         }
@@ -870,10 +876,12 @@ namespace Pit.Sim
         {
             double[] refire = p.Refire;
             bool pulsed = false;
+            // (A class with a scope has nothing on the second trigger.)
+            bool scope = ClassOf(owner).Scope;
             for (int i = 0; i < Consts.WeaponCount; i++)
             {
                 if (refire[i] > 0) refire[i] -= dt;
-                bool held = i == W_ROCKET ? cmd.Attack : cmd.Pulse && !p.Overheated;
+                bool held = i == W_ROCKET ? cmd.Attack : cmd.Pulse && !p.Overheated && !scope;
                 if (!held)
                 {
                     // No banking of unused time: only carry the remainder between
@@ -962,6 +970,7 @@ namespace Pit.Sim
             pr.Owner = owner;
             pr.Active = true;
             pr.Age = 0;
+            pr.GoesOff = 0;
             pr.From.Copy(from);
             pr.Pos.Copy(from);
             pr.Prev.Copy(from);
@@ -1001,7 +1010,7 @@ namespace Pit.Sim
             int o = (Tick % PastTicks) * n * PastStride;
             PlayerState p = Player;
             a[o] = p.Origin.X;
-            a[o + 1] = p.Origin.Y + GLIDE_HOVER;
+            a[o + 1] = p.Origin.Y + EyeHeight();
             a[o + 2] = p.Origin.Z;
             a[o + 3] = p.Velocity.X;
             a[o + 4] = p.Velocity.Y;
@@ -1048,7 +1057,7 @@ namespace Pit.Sim
             if (PlayerUp)
             {
                 Vec3 p = Player.Origin;
-                best = M.Hypot(p.X - t.Pos.X, p.Y + GLIDE_HOVER - t.Pos.Y, p.Z - t.Pos.Z);
+                best = M.Hypot(p.X - t.Pos.X, p.Y + EyeHeight() - t.Pos.Y, p.Z - t.Pos.Z);
                 who = PLAYER;
             }
             for (int i = 0; i < Targets.Count; i++)
@@ -1081,7 +1090,8 @@ namespace Pit.Sim
             if (id == PLAYER)
             {
                 PlayerState p = Player;
-                markPos.Set(p.Origin.X, p.Origin.Y + GLIDE_HOVER, p.Origin.Z);
+                markHover = EyeHeight();
+                markPos.Set(p.Origin.X, p.Origin.Y + markHover, p.Origin.Z);
                 markVel.Copy(p.Velocity);
                 markGrounded = p.OnGround;
                 markSpawnTime = playerSpawnTime;
@@ -1089,6 +1099,7 @@ namespace Pit.Sim
             else
             {
                 Target t = Targets[id];
+                markHover = t.Hover;
                 markPos.Copy(t.Pos);
                 markVel.Copy(t.Vel);
                 markGrounded = t.Body != null ? t.Body.OnGround : false;
@@ -1263,7 +1274,7 @@ namespace Pit.Sim
             if (t.Sight < (hard ? BotReaction * 0.5 : BotReaction) || time < t.NextShot) return;
 
             double dist = M.Hypot(px - t.Pos.X, py - t.Pos.Y, pz - t.Pos.Z);
-            double altitude = py - GLIDE_HOVER - Terrain.Height(px, pz);
+            double altitude = py - markHover - Terrain.Height(px, pz);
             // Blast at someone near the ground, where a miss still splashes, and the
             // more readily the closer they are; the repeater otherwise, in bursts.
             int weapon;
@@ -1271,8 +1282,9 @@ namespace Pit.Sim
             else if (altitude < 5) weapon = rng.Next() < (dist < 100 ? 0.65 : dist < 170 ? 0.4 : 0.25) ? W_ROCKET : W_ORB;
             else weapon = rng.Next() < 0.12 ? W_ROCKET : W_ORB;
             // An overheated repeater is no use: the blast has to do until it has cooled.
-            if (weapon == W_ORB && t.Overheated)
+            if (weapon == W_ORB && (t.Overheated || Classes[t.Class].Scope))
             {
+                // (Or one that is not there at all.)
                 weapon = W_ROCKET;
                 t.Burst = 0;
             }
@@ -1285,9 +1297,10 @@ namespace Pit.Sim
             double flight = Aim.LeadTarget(t.Pos, end, relVel, def.Speed, markGrounded ? 0 : Glide.Gravity, aimAt);
             // Nobody ends up under the sand.
             double ground = Terrain.Height(aimAt.X, aimAt.Z);
-            if (aimAt.Y < ground + GLIDE_HOVER) aimAt.Y = ground + GLIDE_HOVER;
-            // The blast is aimed at the ground under them rather than at them.
-            if (weapon == W_ROCKET && aimAt.Y - ground < 5) aimAt.Y = ground + 0.3;
+            if (aimAt.Y < ground + markHover) aimAt.Y = ground + markHover;
+            // The blast is aimed at the ground under them rather than at them: unless it hardly
+            // splashes, or is a shell that would only come off the ground and go on.
+            if (weapon == W_ROCKET && aimAt.Y - ground < 5 && def.SplashRadius >= 5 && def.Fuse <= 0) aimAt.Y = ground + 0.3;
             // ...and high enough to allow for how far the shot will fall on the way.
             aimAt.Y += 0.5 * def.Drop * flight * flight;
 
@@ -1311,6 +1324,8 @@ namespace Pit.Sim
 
             V.Ma(start, t.Pos, botFwd, t.Radius + 0.4);
             Launch(def, t.Id, start, botFwd, body.Velocity);
+            // A class that can fire more often than the Rocket Guy does, and one that cannot as often, does not.
+            double pace = def.Refire / Classes[Sim.Classes.Rocket].Weapons[weapon].Refire;
 
             if (weapon == W_ORB)
             {
@@ -1323,11 +1338,11 @@ namespace Pit.Sim
                     t.Overheated = true;
                     t.Burst = 0;
                 }
-                t.NextShot = time + (t.Burst > 0 ? BotBurstSpacing : rng.Range(1.3, 2.2) * (hard ? 0.35 : 1));
+                t.NextShot = time + (t.Burst > 0 ? BotBurstSpacing : rng.Range(1.3, 2.2) * (hard ? 0.35 : 1)) * pace;
             }
             else
             {
-                t.NextShot = time + rng.Range(1.6, 2.6) * (hard ? 0.55 : 1);
+                t.NextShot = time + rng.Range(1.6, 2.6) * (hard ? 0.55 : 1) * pace;
             }
         }
 
@@ -1397,6 +1412,15 @@ namespace Pit.Sim
                 return;
             }
 
+            // A shell that has come off something, and whose moment has come.
+            if (pr.GoesOff > 0 && pr.Age >= pr.GoesOff)
+            {
+                hitPos.Copy(pos);
+                hitNormal.Set(0, 1, 0);
+                GoOff(pr, def, mine);
+                return;
+            }
+
             // Heavy shots fall as they go.
             if (def.Drop > 0) pr.Vel.Y -= def.Drop * dt;
             V.Ma(end, pos, pr.Vel, dt);
@@ -1455,7 +1479,7 @@ namespace Pit.Sim
                 }
                 else
                 {
-                    sawPos.Set(p.Origin.X, p.Origin.Y + GLIDE_HOVER, p.Origin.Z);
+                    sawPos.Set(p.Origin.X, p.Origin.Y + EyeHeight(), p.Origin.Z);
                     sawVel.Copy(p.Velocity);
                 }
                 double f = there
@@ -1509,27 +1533,69 @@ namespace Pit.Sim
             {
                 hitPos.Copy(tr.EndPos);
                 hitNormal.Copy(tr.Normal);
-                pr.Active = false;
+                if (def.Fuse > 0)
+                {
+                    ComeOff(pr, def);
+                    return;
+                }
                 pos.Copy(hitPos);
-                {
-                    GameEvent ev = Events.Emit(EventType.Impact);
-                    ev.Weapon = def.Id;
-                    ev.Class = def.Class;
-                    ev.ProjId = pr.Id;
-                    ev.Owner = pr.Owner;
-                    ev.Pos.Copy(hitPos);
-                    ev.Normal.Copy(hitNormal);
-                    ev.Direct = false;
-                }
-                if (def.SplashRadius > 0)
-                {
-                    double reach = Sim.Weapons.DamageAt(def, M.Hypot(hitPos.X - pr.From.X, hitPos.Y - pr.From.Y, hitPos.Z - pr.From.Z));
-                    if (Splash(hitPos, def, reach, pr.Owner, pr.From, null, false) && mine) Stats[def.Id].Hits++;
-                }
+                GoOff(pr, def, mine);
             }
             else
             {
                 pos.Copy(end);
+            }
+        }
+
+        /// <summary>A shot bursts where it is (hitPos, on something that faces hitNormal), having hit nobody.</summary>
+        private void GoOff(Projectile pr, WeaponDef def, bool mine)
+        {
+            pr.Active = false;
+            {
+                GameEvent ev = Events.Emit(EventType.Impact);
+                ev.Weapon = def.Id;
+                ev.Class = def.Class;
+                ev.ProjId = pr.Id;
+                ev.Owner = pr.Owner;
+                ev.Pos.Copy(hitPos);
+                ev.Normal.Copy(hitNormal);
+                ev.Direct = false;
+            }
+            if (def.SplashRadius > 0)
+            {
+                double reach = Sim.Weapons.DamageAt(def, M.Hypot(hitPos.X - pr.From.X, hitPos.Y - pr.From.Y, hitPos.Z - pr.From.Z));
+                if (Splash(hitPos, def, reach, pr.Owner, pr.From, null, false) && mine) Stats[def.Id].Hits++;
+            }
+        }
+
+        /// <summary>A shell lands on something (at hitPos, which faces hitNormal) and comes off it: slower, lower, and with its fuse running.</summary>
+        private void ComeOff(Projectile pr, WeaponDef def)
+        {
+            Vec3 v = pr.Vel;
+            Vec3 n = hitNormal;
+            double into = v.X * n.X + v.Y * n.Y + v.Z * n.Z;
+            if (into < 0)
+            {
+                double ax = v.X - n.X * into;
+                double ay = v.Y - n.Y * into;
+                double az = v.Z - n.Z * into;
+                v.Set(ax * def.Skid - n.X * into * def.Bounce, ay * def.Skid - n.Y * into * def.Bounce, az * def.Skid - n.Z * into * def.Bounce);
+            }
+            // (Clear of what it hit, so that it is not at once inside it.)
+            pr.Pos.Set(hitPos.X + n.X * 0.06, hitPos.Y + n.Y * 0.06, hitPos.Z + n.Z * 0.06);
+            bool first = pr.GoesOff <= 0;
+            if (first) pr.GoesOff = pr.Age + def.Fuse;
+            // Heard and seen when it lands with any weight: not for every tick it lies there.
+            if (first || into < -6)
+            {
+                GameEvent ev = Events.Emit(EventType.Bounce);
+                ev.Weapon = def.Id;
+                ev.Class = def.Class;
+                ev.ProjId = pr.Id;
+                ev.Owner = pr.Owner;
+                ev.Pos.Copy(hitPos);
+                ev.Normal.Copy(hitNormal);
+                ev.Speed = -into;
             }
         }
 
@@ -1645,12 +1711,12 @@ namespace Pit.Sim
             if (struckPlayer || !PlayerUp || (attacker != PLAYER && Allies(attacker, PLAYER))) return hitAny;
             Vec3 o = p.Origin;
             double cx = o.X - origin.X;
-            double cy = o.Y + GLIDE_HOVER - origin.Y;
+            ClassDef pk = Classes[p.Class];
+            double cy = o.Y + pk.Hover - origin.Y;
             double cz = o.Z - origin.Z;
             double pc = M.Hypot(cx, cy, cz);
-            ClassDef pk = Classes[p.Class];
-            double pd = pk.Tall > 0 ? Sim.Classes.Clearance(pk, origin.X, origin.Y, origin.Z, o.X, o.Y + GLIDE_HOVER, o.Z) : Math.Max(0, pc - pk.Radius);
-            if (pd >= radius || Hidden(origin.X, origin.Y, origin.Z, o.X, o.Y + GLIDE_HOVER, o.Z)) return hitAny;
+            double pd = pk.Tall > 0 ? Sim.Classes.Clearance(pk, origin.X, origin.Y, origin.Z, o.X, o.Y + pk.Hover, o.Z) : Math.Max(0, pc - pk.Radius);
+            if (pd >= radius || Hidden(origin.X, origin.Y, origin.Z, o.X, o.Y + pk.Hover, o.Z)) return hitAny;
             double pp = def.SplashDamage * reach * (1 - (1 - def.SplashMin) * (pd / radius));
             if (pc > 1e-6) dir.Set(cx / pc, cy / pc, cz / pc);
             else dir.Set(0, 1, 0);

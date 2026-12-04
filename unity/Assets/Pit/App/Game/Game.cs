@@ -53,12 +53,16 @@ namespace Pit.App
         /// in x and in z, how far above what is under it, and the way it looks (yaw and pitch, degrees).
         /// </summary>
         public double[] ViewFrom;
+        /// <summary>For a picture down a Sniper's scope: hold it at this step (see GameInput.ZoomSteps) whenever there is a scope to hold.</summary>
+        public int ZoomHeld;
         /// <summary>The ground of the match on screen. Null until the arena is built.</summary>
         public GroundData Ground { get; private set; }
         /// <summary>Seconds of play, for what moves by itself on screen.</summary>
         public double PlayTime { get; private set; }
 
         private readonly ProjectileViews projectiles = new ProjectileViews();
+        /// <summary>The natural logarithm of how many times the view is magnified just now: see UpdateView.</summary>
+        private double zoomNow;
         /// <summary>The deathmatch map, and the bigger bowl the team games are played on.</summary>
         private MapData baseMap;
         private MapData teamsMap;
@@ -451,7 +455,7 @@ namespace Pit.App
             {
                 Hud.Toast(
                     big
-                        ? (mode == GameMode.Duos ? "Duos  ·  teams of two" : "Team royale  ·  teams of three") + "  ·  you cannot hurt your own side  ·  last team standing wins"
+                        ? (mode == GameMode.Duos ? "Duos  ·  teams of two" : "Trios  ·  teams of three") + "  ·  you cannot hurt your own side  ·  last team standing wins"
                         : "Solo royale  ·  the ground falls away from the outside in  ·  last one standing wins",
                     7);
             }
@@ -461,11 +465,11 @@ namespace Pit.App
             }
             else if (Input.UsingPad)
             {
-                Hud.Toast("You ski by yourself  ·  hold L2 to boost up the next rise  ·  R2 blast, R1 pulse", 7);
+                Hud.Toast("You ski by yourself  ·  hold L2 to boost up the next rise  ·  R2 blast, R1 " + (World.Classes[World.Player.Class].Scope ? "scope" : "pulse"), 7);
             }
             else
             {
-                Hud.Toast("You ski by yourself  ·  hold Space to boost up the next rise  ·  left click blast, right click pulse", 7);
+                Hud.Toast("You ski by yourself  ·  hold Space to boost up the next rise  ·  left click blast, right click " + (World.Classes[World.Player.Class].Scope ? "scope" : "pulse"), 7);
             }
         }
 
@@ -770,11 +774,16 @@ namespace Pit.App
         {
             switch (cls)
             {
-                case Classes.Light: return 0.8;
-                case Classes.Sniper: return weapon == Consts.WRocket ? 0.7 : 1.25;
-                case Classes.Heavy: return weapon == Consts.WRocket ? 1.4 : 1.3;
+                case Classes.Light: return 0.7;
+                case Classes.Heavy: return weapon == Consts.WRocket ? 2.0 : 1.6;
                 default: return 1;
             }
+        }
+
+        /// <summary>What a class's shots are drawn as: the Light's are little diamonds, as the Light is; the Sniper's a long rod; the rest balls of light.</summary>
+        private static int ShotForm(int cls)
+        {
+            return cls == Classes.Light ? ProjectileViews.FormDiamond : cls == Classes.Sniper ? ProjectileViews.FormRod : ProjectileViews.FormOrb;
         }
 
         private static string Capital(string s)
@@ -966,18 +975,18 @@ namespace Pit.App
                     {
                         // Someone else's shot: it starts where the simulation says, in their colour.
                         Rgb3 c = ColorOf(e.Owner);
-                        Sfx.Fire(e.Weapon, e.Pos);
-                        projectiles.Spawn(world, e.ProjId, e.Weapon, null, c, ShotScale(e.Class, e.Weapon));
+                        Sfx.Fire(e.Weapon, e.Pos, e.Class);
+                        projectiles.Spawn(world, e.ProjId, e.Weapon, null, c, ShotScale(e.Class, e.Weapon), ShotForm(e.Class));
                         Effects.AddLight(e.Pos.X, e.Pos.Y, e.Pos.Z, c.R * 1.3, c.G * 1.3, c.B * 1.3, e.Weapon == Consts.WOrb ? 4 : 7, 0.1);
                         break;
                     }
                     if (e.Weapon == Consts.WRocket) Input.ConsumeAttack();
-                    Sfx.Fire(e.Weapon);
+                    Sfx.Fire(e.Weapon, null, e.Class);
                     MuzzleFrom(
                         e.Pos.X - e.Dir.X * Consts.MuzzleForward, e.Pos.Y - e.Dir.Y * Consts.MuzzleForward, e.Pos.Z - e.Dir.Z * Consts.MuzzleForward, cmd.Yaw, cmd.Pitch,
                         e.Weapon == Consts.WRocket ? -1 : 1);
                     Rgb3 mine = ColorOf(Consts.Player);
-                    projectiles.Spawn(world, e.ProjId, e.Weapon, muzzle, mine, ShotScale(e.Class, e.Weapon));
+                    projectiles.Spawn(world, e.ProjId, e.Weapon, muzzle, mine, ShotScale(e.Class, e.Weapon), ShotForm(e.Class));
                     Effects.AddLight(muzzle.X, muzzle.Y, muzzle.Z, mine.R * 0.8, mine.G * 0.8, mine.B * 0.8, e.Weapon == Consts.WOrb ? 3 : 4.5, e.Weapon == Consts.WOrb ? 0.06 : 0.1);
                     break;
                 }
@@ -987,11 +996,17 @@ namespace Pit.App
                     projectiles.End(e.ProjId);
                     WeaponDef def = world.Classes[Classes.Is(e.Class) ? e.Class : Classes.Rocket].Weapons[e.Weapon];
                     Rgb3 whose = ColorOf(e.Owner);
-                    if (e.Weapon == Consts.WRocket) Effects.Blast(e.Pos, e.Normal, !e.Direct, def.SplashRadius, whose);
+                    if (e.Weapon == Consts.WRocket) Effects.Blast(e.Pos, e.Normal, !e.Direct, def.SplashRadius, whose, e.Class == Classes.Heavy ? 1.6 : 1);
                     else Effects.PulseImpact(e.Pos, e.Normal, !e.Direct, def.SplashRadius, whose);
-                    Sfx.Impact(e.Weapon, e.Pos);
+                    Sfx.Impact(e.Weapon, e.Pos, e.Class);
                     break;
                 }
+
+                case EventType.Bounce:
+                    // A Heavy's shell coming off the ground: a knock, and a spark where it struck.
+                    Effects.PulseImpact(e.Pos, e.Normal, true, 1.5, ColorOf(e.Owner));
+                    Sfx.Bounce(e.Pos, e.Speed);
+                    break;
 
                 case EventType.ProjectileExpired:
                     projectiles.End(e.ProjId);
@@ -1286,6 +1301,7 @@ namespace Pit.App
             bool padInHand = Input.UsingPad;
             Hud.BurstLabel = padInHand ? "L1" : "SHIFT";
             Hud.PulseLabel = padInHand ? "R1" : "RMB";
+            Hud.ZoomStep = Input.Scoped ? Input.ZoomStep : 0;
             Hud.BannerHint = padInHand ? "A — new match · Menu — menu" : "Enter — new match · Esc — menu";
         }
 
@@ -1451,7 +1467,8 @@ namespace Pit.App
             Bots.Update(w, alpha, fxDt, eye, Effects, Camera);
             ObjectiveViews.Draw(w, alpha, eye, Effects, Bots);
             PickupViews.Draw(w, alpha, eye, Effects);
-            projectiles.Update(alpha, fxDt, eye, Effects);
+            if (BotViews.Parade) projectiles.Parade(Camera, ColorOf(Consts.Player));
+            projectiles.Update(alpha, fxDt, eye, Effects, Bots);
             Effects.Update(fxDt, eye);
             if (State == GameState.Playing)
             {
@@ -1481,8 +1498,9 @@ namespace Pit.App
             // You are an orb of light too: it pools on the sand under you and fades as you climb.
             double ground = terrain.Height(eye.X, eye.Z);
             // (Or whatever is built there, if you are over that.)
-            if (world.Solids != null) ground = world.Solids.Under(eye.X, eye.Z, eye.Y - Consts.GlideHover + 0.5, ground);
-            double altitude = Math.Max(0, eye.Y - Consts.GlideHover - ground);
+            double hover = world.EyeHeight();
+            if (world.Solids != null) ground = world.Solids.Under(eye.X, eye.Z, eye.Y - hover + 0.5, ground);
+            double altitude = Math.Max(0, eye.Y - hover - ground);
             double pool = Math.Max(0, 1 - altitude / 16);
             if (pool > 0) Effects.FrameLight(eye.X, ground + Consts.GlideHover * 0.9, eye.Z, 0.22 * pool, 0.2 * pool, 0.16 * pool, 8.5 + altitude * 0.6);
 
@@ -1527,8 +1545,8 @@ namespace Pit.App
             World world = World;
             PlayerState p = world.Player;
             Vec3 prev = world.PrevOrigin;
-            // The eye is the orb, floating a fixed height over the contact point.
-            Camera.Eye.Set(prev.X + (p.Origin.X - prev.X) * alpha, prev.Y + (p.Origin.Y - prev.Y) * alpha + Consts.GlideHover, prev.Z + (p.Origin.Z - prev.Z) * alpha);
+            // The eye is the middle of the body, floating over the contact point: how high is its class's.
+            Camera.Eye.Set(prev.X + (p.Origin.X - prev.X) * alpha, prev.Y + (p.Origin.Y - prev.Y) * alpha + world.EyeHeight(), prev.Z + (p.Origin.Z - prev.Z) * alpha);
             // (Online: whatever is left of a correction to where you are, being eased away.)
             NetOffset(Camera.Eye);
             PlayTime += dt;
@@ -1536,6 +1554,15 @@ namespace Pit.App
             // else ever turns, tilts or shakes the view.
             Camera.Yaw = Input.Yaw;
             Camera.Pitch = Input.Pitch;
+            // A Sniper's second trigger is a scope. (Down, or anybody else, and it is put away.)
+            Input.Scoped = world.PlayerUp && world.Classes[p.Class].Scope;
+            if (!Input.Scoped) Input.ZoomStep = 0;
+            else if (ZoomHeld > 0 && ZoomHeld < GameInput.ZoomSteps.Length) Input.ZoomStep = ZoomHeld;
+            // The view closes in on what the scope is set to, quickly but not at a jump.
+            double zoomTo = Math.Log(Input.Zoom);
+            zoomNow += (zoomTo - zoomNow) * Math.Min(1, dt * 16);
+            if (Math.Abs(zoomTo - zoomNow) < 0.002) zoomNow = zoomTo;
+            Looks.Zoom = Math.Exp(zoomNow);
             if (ViewFrom != null)
             {
                 double under = world.Terrain.Height(ViewFrom[0], ViewFrom[1]);
@@ -1545,7 +1572,7 @@ namespace Pit.App
                 Camera.Pitch = ViewFrom[4] * Math.PI / 180;
             }
             // The field of view follows the setting.
-            Camera.FovY = Camera.VerticalFov(Settings.Data.Fov);
+            Camera.FovY = 2 * Math.Atan(Math.Tan(Camera.VerticalFov(Settings.Data.Fov) / 2) / Looks.Zoom);
             Camera.Aim();
         }
 

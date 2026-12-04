@@ -9,8 +9,8 @@
 // Launch options, for checking a build without a hand on the mouse:
 //
 //   -pitdemo             start a match at once and let the game play itself
-//   -pitmode <name>      ...of this kind: deathmatch, royale, ctf or domination (the settings are
-//                        left alone)
+//   -pitmode <name>      ...of this kind: deathmatch, royale, duos, teams (which is trios), ctf or
+//                        domination (the settings are left alone)
 //   -pitclass <name>     ...as this class: light, rocket, sniper or heavy
 //   -pitshot <file.png>  save a picture of the frame, then quit
 //   -pitshot-after <s>   ...this many seconds in (6, if not given)
@@ -23,7 +23,9 @@
 //   -pitview <x,z,up,yaw,pitch>  the picture from somewhere else than where you are: there on the
 //                        map, that many metres above what is under it, looking that way (degrees:
 //                        yaw 0 is towards -z and 90 towards -x; pitch below 0 is downwards)
-//   -pitparade           the bots stood in a row in front of you, to look at them
+//   -pitparade           the bots stood in a row in front of you, to look at them, and one of each
+//                        class's shots hung over them
+//   -pitzoom <1|2>       as a Sniper, the scope held at its first step (4x) or its second (8x)
 //
 // The picture is drawn for the purpose, not copied off the screen, so it can be taken with no
 // screen at all: add Unity's own -batchmode and no window ever opens.
@@ -71,6 +73,7 @@ namespace Pit.Engine
         private string classAsked;
         private int botsAsked;
         private double[] viewAsked;
+        private int zoomAsked;
         private string shotPath;
         private double shotAfter = 6;
         private double shotClock;
@@ -102,11 +105,12 @@ namespace Pit.Engine
             game = new PitGame(Path.Combine(Application.persistentDataPath, "settings.json"), rate);
             if (botsAsked > 0) game.CrowdBots = botsAsked;
             game.ViewFrom = viewAsked;
+            game.ZoomHeld = zoomAsked;
             if (modeAsked != null)
             {
                 // For this run only: nothing is written to the settings unless they are changed.
                 Pit.Sim.GameMode asked;
-                if (Pit.Sim.Modes.TryParse(modeAsked, out asked) && !Pit.Sim.Modes.TeamGame(asked)) game.Settings.Data.Mode = asked;
+                if (Pit.Sim.Modes.TryParse(modeAsked, out asked)) game.Settings.Data.Mode = asked;
             }
             if (classAsked != null && Pit.Sim.Classes.Parse(classAsked) >= 0) game.Settings.Data.Class = Pit.Sim.Classes.Parse(classAsked);
             game.Log = Debug.Log;
@@ -170,6 +174,11 @@ namespace Pit.Engine
                     if (int.TryParse(args[++i], out n) && n > 0 && n < 256) botsAsked = n;
                 }
                 else if (a == "-pitparade") BotViews.Parade = true;
+                else if (a == "-pitzoom" && i + 1 < args.Length)
+                {
+                    int n;
+                    if (int.TryParse(args[++i], out n) && n >= 0 && n <= 2) zoomAsked = n;
+                }
                 else if (a == "-pitview" && i + 1 < args.Length)
                 {
                     string[] parts = args[++i].Split(',');

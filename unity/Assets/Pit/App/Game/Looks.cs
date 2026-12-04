@@ -50,6 +50,13 @@ namespace Pit.App
         /// The shapes a body can be. The first six are polygons, in the order the sprite shader
         /// numbers them; the last is a tall box, which is no polygon.
         /// </summary>
+        /// <summary>
+        /// How many times the view is magnified this frame: 1, but for a Sniper looking down the
+        /// scope. (Whatever is kept from getting too small to see far off is kept to that size as
+        /// it is on screen, so it is made that much smaller in the world.)
+        /// </summary>
+        public static double Zoom = 1;
+
         public static readonly string[] ShapeNames = { "triangle", "square", "diamond", "pentagon", "hexagon", "octagon", "pillar" };
         public const int Polygons = 6;
         public const int Pillar = 6;

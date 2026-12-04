@@ -79,6 +79,20 @@ namespace Pit.App
         public double Pitch;
         /// <summary>True while the game should respond to input.</summary>
         public bool Active;
+        /// <summary>
+        /// The second trigger is a scope, not a weapon (the game says so, every frame: it is while
+        /// you are a Sniper and up). Each press goes to the next of ZoomSteps, and round again.
+        /// </summary>
+        public bool Scoped;
+        public int ZoomStep;
+        /// <summary>How many times each step of the scope magnifies.</summary>
+        public static readonly double[] ZoomSteps = { 1, 4, 8 };
+
+        /// <summary>How many times the view is to be magnified: the hand turns it that much less far.</summary>
+        public double Zoom
+        {
+            get { return Scoped ? ZoomSteps[ZoomStep] : 1; }
+        }
         /// <summary>The controller was the last thing touched (so prompts should name its buttons).</summary>
         public bool UsingPad;
         /// <summary>Keys and buttons that aren't gameplay state.</summary>
@@ -109,6 +123,7 @@ namespace Pit.App
             fireHeld = false;
             pulseHeld = false;
             attackBuffer = 0;
+            ZoomStep = 0;
             pad = new PadState();
         }
 
@@ -161,6 +176,7 @@ namespace Pit.App
             }
             else if (button == 1)
             {
+                if (down && !pulseHeld && Scoped) ZoomStep = (ZoomStep + 1) % ZoomSteps.Length;
                 pulseHeld = down;
             }
         }
@@ -173,7 +189,7 @@ namespace Pit.App
             if (Math.Abs(dx) > 3000 || Math.Abs(dy) > 3000) return;
             if (dx == 0 && dy == 0) return;
             UsingPad = false;
-            double s = settings.Data.Sensitivity * MYaw * Math.PI / 180;
+            double s = settings.Data.Sensitivity * MYaw * Math.PI / 180 / Zoom;
             Turn(-dx * s, -dy * s * (settings.Data.InvertY ? -1 : 1));
         }
 
@@ -215,6 +231,7 @@ namespace Pit.App
                 return;
             }
             if (state.Fire && !pad.Fire) attackBuffer = AttackBuffer;
+            if (state.Pulse && !pad.Pulse && Scoped) ZoomStep = (ZoomStep + 1) % ZoomSteps.Length;
             pad = state;
 
             double lx = ShapedLook(state.LookX);
@@ -222,7 +239,7 @@ namespace Pit.App
             if (lx != 0 || ly != 0 || Math.Abs(state.MoveX) > 0.3 || Math.Abs(state.MoveY) > 0.3 || state.Boost || state.Fire || state.Pulse || state.Burst) UsingPad = true;
             if (lx != 0 || ly != 0)
             {
-                double scale = settings.Data.Sensitivity / DefaultSensitivity * Math.PI / 180 * dt;
+                double scale = settings.Data.Sensitivity / DefaultSensitivity * Math.PI / 180 * dt / Zoom;
                 Turn(-lx * StickYaw * scale, ly * StickPitch * scale * (settings.Data.InvertY ? -1 : 1));
             }
         }
@@ -246,7 +263,7 @@ namespace Pit.App
             cmd.Boost = held[(int)GameKey.Space] || pad.Boost;
             cmd.Burst = held[(int)GameKey.ShiftLeft] || held[(int)GameKey.ShiftRight] || pad.Burst;
             cmd.Attack = fireHeld || pad.Fire || attackBuffer > 0;
-            cmd.Pulse = pulseHeld || pad.Pulse;
+            cmd.Pulse = !Scoped && (pulseHeld || pad.Pulse);
             cmd.Yaw = Yaw;
             cmd.Pitch = Pitch;
             if (attackBuffer > 0) attackBuffer -= dt;

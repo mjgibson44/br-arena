@@ -64,6 +64,8 @@ namespace Pit.Sim
         public TargetDef Def;
         public TargetKind Kind;
         public double Radius;
+        /// <summary>How far above its feet its middle (which is `Pos`) is: its class's (see ClassDef.Hover).</summary>
+        public double Hover = Consts.GlideHover;
         public double MaxHealth;
         public double Health;
         public bool Alive = true;
@@ -321,7 +323,7 @@ namespace Pit.Sim
                     t.NextLook = time;
                     t.NextShot = time;
                     t.Input.Boost = false;
-                    t.Pos.Set(b.Origin.X, b.Origin.Y + Consts.GlideHover, b.Origin.Z);
+                    t.Pos.Set(b.Origin.X, b.Origin.Y + t.Hover, b.Origin.Z);
                     break;
                 }
             }
@@ -452,7 +454,7 @@ namespace Pit.Sim
             }
 
             Glide.Move(b, input, ctx.Dt, glide);
-            t.Pos.Set(o.X, o.Y + Consts.GlideHover, o.Z);
+            t.Pos.Set(o.X, o.Y + t.Hover, o.Z);
             t.Vel.Copy(v);
         }
 

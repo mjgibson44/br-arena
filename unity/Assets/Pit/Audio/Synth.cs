@@ -1334,14 +1334,61 @@ namespace Pit.Audio
         // WOrb is the pulse repeater.)
 
         /// <summary>A weapon firing: your own (no position), or someone else's out in the world.</summary>
-        public void Fire(int weapon, Vec3 at = null)
+        /// <summary>
+        /// A weapon going off: yours (no place given), or somebody's out in the world. Each class's
+        /// are its own. The heavier the shot, the lower and longer it sounds; the quicker, the
+        /// higher and shorter; and the Sniper's is a crack with a whine after it, like nothing else.
+        /// (The Rocket Guy's are the ones there always were.)
+        /// </summary>
+        public void Fire(int weapon, Vec3 at = null, int cls = Classes.Rocket)
         {
             lock (gate)
             {
                 Out o;
-                if (!(at != null ? TryOut(at, 30, out o) : TryOut(out o))) return;
+                if (!(at != null ? TryOut(at, cls == Classes.Heavy ? 38 : cls == Classes.Sniper ? 42 : 30, out o) : TryOut(out o))) return;
                 double jitter = 1 + (Rand() - 0.5) * 0.06;
-                if (weapon == Consts.WRocket)
+                if (cls == Classes.Light)
+                {
+                    if (weapon == Consts.WRocket)
+                    {
+                        // A quick, light thwip.
+                        Tone(o, Wave.Sine, 210, 72, 0.2, 0.7);
+                        Burst(o, Filter.Bandpass, 1700, 420, 0.24, 0.42, 0.9);
+                        Burst(o, Filter.Highpass, 2800, 1400, 0.045, 0.2);
+                    }
+                    else
+                    {
+                        Tone(o, Wave.Square, 1180 * jitter, 330 * jitter, 0.065, 0.11);
+                        Tone(o, Wave.Sine, 590 * jitter, 180, 0.06, 0.2);
+                        Burst(o, Filter.Bandpass, 2700, 1300, 0.03, 0.1, 1.2);
+                    }
+                }
+                else if (cls == Classes.Sniper)
+                {
+                    // A crack, the whine of something leaving very fast, and the report rolling after it.
+                    Burst(o, Filter.Highpass, 4400, 1500, 0.05, 0.6);
+                    Tone(o, Wave.Sawtooth, 1700 * jitter, 130, 0.17, 0.2);
+                    Tone(o, Wave.Sine, 250, 58, 0.24, 0.62);
+                    Burst(o, Filter.Bandpass, 2300, 420, 0.42, 0.3, 1.4, 0.02);
+                }
+                else if (cls == Classes.Heavy)
+                {
+                    if (weapon == Consts.WRocket)
+                    {
+                        // A deep thump, felt as much as heard.
+                        Tone(o, Wave.Sine, 64, 22, 0.52, 1.0);
+                        Tone(o, Wave.Triangle, 128, 40, 0.3, 0.32);
+                        Burst(o, Filter.Lowpass, 520, 90, 0.5, 0.7, 0.6);
+                        Burst(o, Filter.Bandpass, 380, 90, 0.3, 0.28, 0.7);
+                    }
+                    else
+                    {
+                        Tone(o, Wave.Square, 410 * jitter, 96 * jitter, 0.13, 0.15);
+                        Tone(o, Wave.Sine, 205 * jitter, 60, 0.12, 0.34);
+                        Burst(o, Filter.Bandpass, 1000, 400, 0.06, 0.14, 1.0);
+                    }
+                }
+                else if (weapon == Consts.WRocket)
                 {
                     Tone(o, Wave.Sine, 105, 30, 0.32, 0.95);
                     Burst(o, Filter.Bandpass, 900, 170, 0.46, 0.55, 0.7);
@@ -1357,13 +1404,57 @@ namespace Pit.Audio
         }
 
         /// <summary>A shot going off where it landed. (One with no place given is not played.)</summary>
-        public void Impact(int weapon, Vec3 at)
+        public void Impact(int weapon, Vec3 at, int cls = Classes.Rocket)
         {
             if (at == null) return;
             lock (gate)
             {
                 Out o;
-                if (weapon == Consts.WRocket)
+                if (cls == Classes.Light)
+                {
+                    if (weapon == Consts.WRocket)
+                    {
+                        // A smaller, sharper burst.
+                        if (!TryOut(at, 22, out o)) return;
+                        Burst(o, Filter.Lowpass, 2500, 140, 0.7, 0.95, 0.6);
+                        Tone(o, Wave.Sine, 128, 40, 0.4, 0.8);
+                        Burst(o, Filter.Highpass, 2300, 800, 0.05, 0.35);
+                    }
+                    else
+                    {
+                        if (!TryOut(at, 10, out o)) return;
+                        Burst(o, Filter.Bandpass, 2000, 700, 0.07, 0.38, 1.5);
+                        Tone(o, Wave.Sine, 480, 140, 0.07, 0.26);
+                    }
+                }
+                else if (cls == Classes.Sniper)
+                {
+                    // It hardly bursts at all: a snap, and what it struck ringing.
+                    if (!TryOut(at, 24, out o)) return;
+                    Burst(o, Filter.Highpass, 3300, 900, 0.09, 0.7);
+                    Tone(o, Wave.Triangle, 920, 210, 0.13, 0.3);
+                    Burst(o, Filter.Bandpass, 1200, 300, 0.3, 0.35, 1.0);
+                }
+                else if (cls == Classes.Heavy)
+                {
+                    if (weapon == Consts.WRocket)
+                    {
+                        // The biggest thing there is to hear: long, low, and from a long way off.
+                        if (!TryOut(at, 44, out o)) return;
+                        Burst(o, Filter.Lowpass, 950, 38, 2.0, 1.3, 0.6);
+                        Tone(o, Wave.Sine, 50, 17, 1.25, 1.2);
+                        Tone(o, Wave.Sine, 100, 30, 0.6, 0.35);
+                        Burst(o, Filter.Highpass, 1200, 400, 0.08, 0.3);
+                        Burst(o, Filter.Bandpass, 220, 50, 1.4, 0.5, 0.5, 0.06);
+                    }
+                    else
+                    {
+                        if (!TryOut(at, 13, out o)) return;
+                        Burst(o, Filter.Bandpass, 820, 260, 0.14, 0.5, 1.3);
+                        Tone(o, Wave.Sine, 205, 55, 0.14, 0.4);
+                    }
+                }
+                else if (weapon == Consts.WRocket)
                 {
                     if (!TryOut(at, 26, out o)) return;
                     Burst(o, Filter.Lowpass, 1600, 60, 1.2, 1.3, 0.6);
@@ -1377,6 +1468,20 @@ namespace Pit.Audio
                     Burst(o, Filter.Bandpass, 1400, 450, 0.1, 0.45, 1.5);
                     Tone(o, Wave.Sine, 330, 90, 0.1, 0.32);
                 }
+            }
+        }
+
+        /// <summary>A shell coming off the ground or a wall: a dull knock, harder the faster it landed.</summary>
+        public void Bounce(Vec3 at, double speed)
+        {
+            if (at == null) return;
+            lock (gate)
+            {
+                Out o;
+                if (!TryOut(at, 16, out o)) return;
+                double k = Math.Min(1, Math.Max(0.25, speed / 50));
+                Tone(o, Wave.Triangle, 170, 68, 0.09, 0.42 * k);
+                Burst(o, Filter.Lowpass, 720, 200, 0.07, 0.3 * k);
             }
         }
 

@@ -29,7 +29,7 @@ namespace Pit.App
                 cmd.Boost = false;
                 return;
             }
-            eye.Set(p.Origin.X, p.Origin.Y + Consts.GlideHover, p.Origin.Z);
+            eye.Set(p.Origin.X, p.Origin.Y + w.EyeHeight(), p.Origin.Z);
             Target nearest = null;
             double distance = double.PositiveInfinity;
             for (int i = 0; i < w.Targets.Count; i++)

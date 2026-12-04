@@ -62,7 +62,7 @@ namespace Pit.App
             switch (mode)
             {
                 case GameMode.Royale: return "Solo Royale";
-                case GameMode.Teams: return "Team Royale";
+                case GameMode.Teams: return "Trios";
                 case GameMode.Duos: return "Duos";
                 case GameMode.Ctf: return "Capture the Flag";
                 case GameMode.Domination: return "Domination";

@@ -208,6 +208,17 @@ namespace Pit.App
         /// <summary>What is written under the two tiles: whatever fires the burst and the repeater on the device in hand.</summary>
         public string BurstLabel = "SHIFT";
         public string PulseLabel = "RMB";
+        /// <summary>
+        /// A Sniper has a scope where the others have a repeater: which step it is on (see
+        /// GameInput.ZoomSteps). Nothing is drawn over the view for it: the view closes in, and the
+        /// second tile says by how much.
+        /// </summary>
+        public int ZoomStep;
+        /// <summary>The second tile is the scope's, and not the repeater's.</summary>
+        internal bool Scope;
+        internal double ScopeFlipAt = -100.0;
+        private int lastZoomStep;
+        internal static readonly string[] ZoomTexts = { "1×", "4×", "8×" };
         /// <summary>The last line of the banner at the end of a match: how to get out of it.</summary>
         public string BannerHint = "Enter — new match · Esc — menu";
         /// <summary>
@@ -756,6 +767,13 @@ namespace Pit.App
                 BurstDone = ready / 200.0;
                 BurstReady = wait <= 0;
                 BurstText = wait <= 0 ? "" : UiWords.Number((int)Math.Ceiling(wait));
+            }
+            // (Or, for a Sniper, the scope.)
+            Scope = world.Classes[p.Class].Scope;
+            if (ZoomStep != lastZoomStep)
+            {
+                if ((ZoomStep > 0) != (lastZoomStep > 0)) ScopeFlipAt = Now;
+                lastZoomStep = ZoomStep;
             }
             // The repeater: how much firing it has left; when it has overheated, the seconds until it is back.
             int heatKey = HalfUp((1 - p.Heat) * 200) + (p.Overheated ? 1000 : 0);

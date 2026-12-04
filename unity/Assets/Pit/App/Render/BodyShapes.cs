@@ -4,7 +4,7 @@
 //   triangle  a tetrahedron            pentagon  a dodecahedron
 //   square    a cube                   hexagon   a truncated octahedron (eight hexagons, six small squares)
 //   diamond   an octahedron            octagon   a truncated cube (six octagons, eight small triangles)
-//   pillar    a tall box, a little over twice as high as it is wide
+//   pillar    a tall thin box, getting on for four times as high as it is wide
 //
 // Which one somebody is says what class they are: see Looks.ClassShape.
 //
@@ -46,8 +46,12 @@ namespace Pit.App
         public static readonly int Count = Looks.ShapeNames.Length + 1;
         /// <summary>Not a body: a flag on its pole (see Flag). It is drawn the way the bodies are, so it is numbered after them.</summary>
         public static readonly int FlagShape = Count;
-        /// <summary>Every solid there is to draw: the bodies, and that.</summary>
-        public static readonly int All = Count + 1;
+        /// <summary>Nor is this: a Sniper's shot, a long thin rod along the upright (see Rod).</summary>
+        public static readonly int RodShape = Count + 1;
+        /// <summary>Every solid there is to draw: the bodies, and those.</summary>
+        public static readonly int All = Count + 2;
+        /// <summary>How thick a rod is, for one that reaches 1 either way from its middle.</summary>
+        public const double RodRadius = 0.035;
         /// <summary>How far below the middle of a flag's cloth the foot of its pole is, in metres.</summary>
         public const double FlagFoot = 4.6;
 
@@ -55,8 +59,11 @@ namespace Pit.App
         // radius 1 (which is what a shot has to hit). Chosen so that each looks about as big as that
         // ball from most sides, and a little over: the pointier the solid, the further its points
         // have to reach to make up for how little there is of it.
-        // (The pillar stands in for two such balls, one on the other: see ClassDef.Tall.)
-        private static readonly double[] Reaches = { 1.7, 1.3, 1.4, 1.14, 1.13, 1.15, 1.94, 1.0 };
+        // (The pillar stands in for such a ball drawn out upwards into a rod with round ends, as high
+        // as the Sniper is: see ClassDef.Tall. PillarWide and PillarHigh are half of it each way.)
+        public const double PillarWide = 0.78;
+        public const double PillarHigh = 2.89;
+        private static readonly double[] Reaches = { 1.7, 1.3, 1.4, 1.14, 1.13, 1.15, Math.Sqrt(2 * PillarWide * PillarWide + PillarHigh * PillarHigh), 1.0 };
 
         /// <summary>Which solid a look's shape is (see Look.Shape, which is -1 for the round orb).</summary>
         public static int Index(int shape)
@@ -134,6 +141,17 @@ namespace Pit.App
         {
             if (index == FlagShape) return Flag();
             var corners = new List<double[]>();
+            if (index == RodShape)
+            {
+                // Ten sides: round enough for something that thin.
+                for (int k = 0; k < 10; k++)
+                {
+                    double a = k * Math.PI / 5;
+                    corners.Add(new double[] { Math.Cos(a) * RodRadius, 1, Math.Sin(a) * RodRadius });
+                    corners.Add(new double[] { Math.Cos(a) * RodRadius, -1, Math.Sin(a) * RodRadius });
+                }
+                return Hull("rod", corners);
+            }
             switch (index)
             {
                 case 0:
@@ -165,7 +183,7 @@ namespace Pit.App
                     EveryOrder(corners, Math.Sqrt(2) - 1, 1, 1);
                     return Hull("truncated cube", corners);
                 case 6:
-                    Signs(corners, 0.9, 1.95, 0.9);
+                    Signs(corners, PillarWide, PillarHigh, PillarWide);
                     return Hull("tall box", corners);
                 default:
                     return Ball(28, 18);

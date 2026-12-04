@@ -41,6 +41,15 @@ namespace Pit.Sim
         public double Drop;
         /// <summary>Signature colour for effects and UI, 0xRRGGBB.</summary>
         public int Color;
+        /// <summary>
+        /// A shell, if this is more than nothing: it goes off on a person it hits, but comes off
+        /// the ground and off walls, and goes off this many seconds after the first time it does.
+        /// </summary>
+        public double Fuse;
+        /// <summary>How much of its speed into a surface a shell comes back off it with...</summary>
+        public double Bounce;
+        /// <summary>...and how much of its speed along the surface it keeps.</summary>
+        public double Skid;
 
         public WeaponDef Clone()
         {
