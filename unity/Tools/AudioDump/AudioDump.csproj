@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The game's sound as a command-line tool: no Unity needed, and nothing is played. It compiles
+       the very files the game does, held to the C# that Unity accepts, renders every sound to a
+       file and checks what comes out. See Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Pit.Tools</RootNamespace>
+    <AssemblyName>AudioDump</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../../Assets/Pit/Sim/**/*.cs" LinkBase="Sim" />
+    <Compile Include="../../Assets/Pit/Audio/**/*.cs" LinkBase="Audio" />
+  </ItemGroup>
+
+</Project>

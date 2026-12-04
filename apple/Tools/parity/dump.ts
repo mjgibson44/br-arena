@@ -1,17 +1,23 @@
 // Prints the state of the web version's simulation under a fixed script of inputs, in the same
 // format as Tools/SimDump prints the Swift one. See README.md in apple/.
 //
-//   node dump.js <deathmatch|royale> [ticks] [seed] [every]
+//   node dump.js <deathmatch|royale|teams|duos> [ticks] [seed] [every]
+//
+// With PIT_TAPE=<file>, it also writes down every sine, cosine, arctangent, arcsine and power it
+// was asked for once the ground is built, and what this engine answered. No two machines agree
+// on those to the last digit; a port that is handed these answers (unity/Tools/SimDump is) has
+// then to agree with every number here exactly, and not just nearly.
 
+import { writeFileSync } from 'node:fs';
 import { DEFAULT_TUNING } from '../../../src/ui/settings';
 import { applyTuning } from '../../../src/net/setup';
 import { TICK_DT } from '../../../src/sim/constants';
 import { buildDuneSea, buildTerrain } from '../../../src/sim/maps/duneSea';
-import { type UserCmd } from '../../../src/sim/types';
+import { type GameMode, type UserCmd } from '../../../src/sim/types';
 import { World } from '../../../src/sim/world';
 
 const args = process.argv.slice(2);
-const mode = args[0] === 'royale' ? 'royale' : 'deathmatch';
+const mode: GameMode = args[0] === 'royale' || args[0] === 'teams' || args[0] === 'duos' ? args[0] : 'deathmatch';
 const ticks = Number(args[1] ?? 2400);
 const seed = Number(args[2] ?? 1337);
 const every = Number(args[3] ?? 1);
@@ -21,7 +27,33 @@ const line = (fields: [string, string][]): void => {
   console.log('{' + fields.map(([k, v]) => `"${k}":${v}`).join(',') + '}');
 };
 
+/** Start writing down what the engine answers: four numbers a call (which function, its two arguments, the answer). */
+function startTape(path: string): () => void {
+  let tape = new Float64Array(1 << 16);
+  let n = 0;
+  const put = (fn: number, a: number, b: number, out: number): number => {
+    if (n + 4 > tape.length) {
+      const bigger = new Float64Array(tape.length * 2);
+      bigger.set(tape);
+      tape = bigger;
+    }
+    tape[n++] = fn;
+    tape[n++] = a;
+    tape[n++] = b;
+    tape[n++] = out;
+    return out;
+  };
+  const { sin, cos, atan2, asin, pow } = Math;
+  Math.sin = (x) => put(0, x, 0, sin(x));
+  Math.cos = (x) => put(1, x, 0, cos(x));
+  Math.atan2 = (y, x) => put(2, y, x, atan2(y, x));
+  Math.asin = (x) => put(3, x, 0, asin(x));
+  Math.pow = (x, y) => put(4, x, y, pow(x, y));
+  return () => writeFileSync(path, new Uint8Array(tape.buffer, 0, n * 8));
+}
+
 const terrain = buildTerrain();
+const endTape = process.env.PIT_TAPE ? startTape(process.env.PIT_TAPE) : undefined;
 const probes: string[] = [];
 for (const [x, z] of [
   [0, 0],
@@ -100,4 +132,5 @@ for (let i = 0; i < ticks; i++) {
     ['over', world.over ? '1' : '0'],
   ]);
 }
+endTape?.();
 void TICK_DT;
