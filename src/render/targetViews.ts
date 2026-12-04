@@ -4,7 +4,9 @@
 // players will have, too.
 //
 // The glow round each says how much health it has: reaching far out when it
-// has plenty, drawn in close when it is nearly gone. There are no health bars.
+// has plenty, drawn in close when it is nearly gone. The body says it too:
+// it cracks as it is hurt, a few seams at a time, and mends as health comes
+// back. There are no health bars.
 //
 // Every glow goes through the shared sprite batch and every pool through one
 // instanced mesh, so thirty orbs cost two draw calls, not a hundred.
@@ -171,8 +173,12 @@ export class TargetViews {
       const bb = v.b + (1 - v.b) * f;
       // Players are polygons, each their own; everything else is round. (A
       // polygon is drawn a little over size, so that it covers what a shot has to hit.)
-      if (v.shape >= 0) this.bodies.poly(x, y, z, size * 1.22, br, bg, bb, Math.min(1, 0.4 + haze), v.shape);
-      else this.bodies.disc(x, y, z, size, br, bg, bb, Math.min(1, 0.4 + haze));
+      // Cracked as far as it is hurt: nothing at full health, shattered all over when nearly gone. Each life
+      // cracks its own way.
+      const crack = Math.max(0, Math.min(1, 1 - hp));
+      const seed = (t.id * 0.618 + t.spawnTime * 0.37) % 10;
+      if (v.shape >= 0) this.bodies.poly(x, y, z, size * 1.22, br, bg, bb, Math.min(1, 0.4 + haze), v.shape, crack, seed);
+      else this.bodies.disc(x, y, z, size, br, bg, bb, Math.min(1, 0.4 + haze), crack, seed);
 
       // Double damage shows as a ring of gold standing off from the body, turning slowly brighter and dimmer.
       if (t.damageUntil > time) glows.ring(x, y, z, size * 2.6, 1.0, 0.82, 0.25, (0.75 + 0.25 * Math.sin(time * 9)) * haze);
