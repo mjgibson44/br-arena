@@ -6,6 +6,9 @@
 //   Shift              burst            Right button  pulse repeater (hold)
 //   K                  respawn          P or Esc      pause
 //   Enter              new match (when one is over)
+//   1 2 3 4            class (as the Gorb: what to build; 5, the black hole)
+//   G (or 5)           be your team's Gorb, or come down from it (capture the flag, domination)
+//   Q                  as the Gorb: turn a wall or a pad round
 //
 //   Left stick     steer                    Right stick    look
 //   L2 or A        boost                    R2             blast orb
@@ -98,6 +101,9 @@ namespace Pit.Engine
                     else if (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame) input.OnAction(InputAction.ClassSecond);
                     else if (k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame) input.OnAction(InputAction.ClassThird);
                     else if (k.digit4Key.wasPressedThisFrame || k.numpad4Key.wasPressedThisFrame) input.OnAction(InputAction.ClassFourth);
+                    else if (k.digit5Key.wasPressedThisFrame || k.numpad5Key.wasPressedThisFrame) input.OnAction(InputAction.ClassFifth);
+                    else if (k.gKey.wasPressedThisFrame) input.OnAction(InputAction.Gorb);
+                    else if (k.qKey.wasPressedThisFrame) input.OnAction(InputAction.GorbTurn);
                 }
             }
             Mouse m = Mouse.current;

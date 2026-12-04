@@ -49,6 +49,17 @@ namespace Pit.App
                     glow = 0.5;
                     break;
                 }
+                case Solids.GorbWall:
+                case Solids.GorbWall + 1:
+                {
+                    // Stone, of the colour of whichever side built it.
+                    Rgb3 c = Looks.Rgb(Looks.TeamHex[kind - Solids.GorbWall]);
+                    r = 0.3 + c.R * 0.45;
+                    g = 0.3 + c.G * 0.45;
+                    b = 0.3 + c.B * 0.45;
+                    glow = 0.12;
+                    break;
+                }
                 case Solids.Mark:
                     r = 0.74;
                     g = 0.76;

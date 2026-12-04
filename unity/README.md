@@ -27,6 +27,15 @@ It has gone on ahead of the other two in what there is to play:
   red-green colour blindness, much the commonest kind, does not confuse, and one much lighter
   than the other for anybody else. These two modes are not in the web version, so the check
   against it below covers the older modes only.
+- **The Gorb** (`Sim/Gorb.cs`), in Capture the Flag and Domination: one to a side, a great cloud in
+  its team's colour that flies low over the field and is seen from above. Nothing can hurt it, but
+  enemies who boost up into it are hurt and its own side healed. Every kill its side makes earns it
+  an orbo, spent on turrets, healing stations, walls, boost pads, a black hole that drags enemies
+  in, and a laser that gathers for a second and a half before it burns. What it builds can be
+  blasted down, and the bots shoot at it. Chosen as a fifth class in the menu, or with G in a
+  match; as the Gorb, 1 to 5 choose, left click uses, right click fires the laser, Q turns walls
+  and pads. Whichever side's Gorb no person is flying, a bot flies, building where there is a need.
+  `-pitclass gorb` starts as it.
 
 ## How it is put together
 

@@ -52,14 +52,16 @@ namespace Pit.App
         private const string DominationBlurb = "Thirty-two a side, Blue against Gold, on the biggest map there is. Five places to hold: stand in one with none of the other side there and it comes over to yours. Every place held scores, all the time. First to 1200, or ahead after twelve minutes.";
         private static readonly string[] Skills = { "Regular", "Hard" };
         // (In the order they are offered in: Classes.Order.)
-        private static readonly string[] ClassNames = { "Light", "Rocket Guy", "Sniper", "Heavy" };
+        private static readonly string[] ClassNames = { "Light", "Rocket Guy", "Sniper", "Heavy", "Gorb" };
         private static readonly string[] ClassBlurbs =
         {
             "A little diamond  ·  the smallest, and a quarter quicker under its own power  ·  150 health  ·  quick little diamonds of shots that do less, fired far more often",
             "A ball  ·  the all-rounder  ·  200 health  ·  the Blast Orb and the Pulse Repeater as they have always been",
             "A tall thin pillar  ·  the narrowest and far the tallest  ·  200 health  ·  a bolt eight times as fast that hits two thirds as hard again, with next to no splash: it has to hit  ·  no repeater: the second trigger is a scope, 4× then 8× then back",
             "A great cube  ·  far the biggest, slow and hard to shove  ·  300 health  ·  a slow shell that bursts on anyone it hits, or comes off the ground and bursts a moment later, over twice the splash  ·  a slow repeater that hits twice as hard",
+            "A great cloud in your team's colour, high over the field, that nothing can touch  ·  sees the map from above  ·  every kill your side makes earns an orbo: spend them on turrets, healing stations, walls, boost pads, black holes and a great laser  ·  flies low enough to reach: Gold who come up into it are hurt, Blue healed",
         };
+        private const string GorbNote = "Capture the flag and domination only: one to a side. Go up or come down in a match with G. As the Gorb, 1 2 3 4 5 choose what to use, left click uses it, right click fires the laser.";
         private const string ClassNote = "Change class in a match with 1 2 3 4. If you are up when you do, it costs you that life.";
         private static readonly string[] Crosshairs = { "Cross", "Dot", "Circle" };
         private static readonly uint[] CrosshairColours = { 0x7dff8a, 0xffffff, 0x3fe8ff, 0xffd34d, 0xff7a2a, 0xff3df2, 0xff5647 };
@@ -249,15 +251,26 @@ namespace Pit.App
             {
                 if (Classes.Order[i] == data.Class) slot = i;
             }
-            if (ui.Choice(IdClass, x, y, 520, ChoiceFace.Height, ClassNames, 4, ref slot, ChoiceFace))
+            // (The Gorb is offered only where there is one: capture the flag and domination.)
+            bool gorbHere = Modes.Objective(data.Mode);
+            if (gorbHere && data.Gorb) slot = Classes.Order.Length;
+            if (ui.Choice(IdClass, x, y, gorbHere ? Math.Min(w, 650) : 520, ChoiceFace.Height, ClassNames, gorbHere ? 5 : 4, ref slot, ChoiceFace))
             {
-                data.Class = Classes.Order[slot];
+                if (slot < Classes.Order.Length)
+                {
+                    data.Class = Classes.Order[slot];
+                    data.Gorb = false;
+                }
+                else
+                {
+                    data.Gorb = true;
+                }
                 settings.Commit();
             }
             y += ChoiceFace.Height + 10;
             lines = d.TextWrap(ClassBlurbs[slot], x, y + Asc(12.5), 12.5, false, UiPaint.Dim, w, LineH(12.5));
             y += lines * LineH(12.5) + 4;
-            lines = d.TextWrap(ClassNote, x, y + Asc(12.5), 12.5, false, UiPaint.Dim, w, LineH(12.5));
+            lines = d.TextWrap(slot == Classes.Order.Length ? GorbNote : ClassNote, x, y + Asc(12.5), 12.5, false, UiPaint.Dim, w, LineH(12.5));
             y += lines * LineH(12.5) + 10 + 12;
 
             Label("BOT DIFFICULTY", x, y);

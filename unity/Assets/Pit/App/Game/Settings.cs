@@ -48,6 +48,8 @@ namespace Pit.App
         public GameMode Mode = GameMode.Deathmatch;
         /// <summary>Which class you play (see Pit.Sim.Classes).</summary>
         public int Class = Classes.Rocket;
+        /// <summary>In capture the flag and domination, start as your team's Gorb (see Sim/Gorb.cs). `Class` is still what you are on the ground.</summary>
+        public bool Gorb;
         /// <summary>
         /// Quake-style: degrees turned = mouse counts x 0.022 x sensitivity. A controller's stick
         /// turns in proportion.
@@ -85,7 +87,7 @@ namespace Pit.App
 
         public bool Same(SettingsData o)
         {
-            return Mode == o.Mode && Class == o.Class && Sensitivity == o.Sensitivity && InvertY == o.InvertY && Fov == o.Fov && Volume == o.Volume && ShowFps == o.ShowFps
+            return Mode == o.Mode && Class == o.Class && Gorb == o.Gorb && Sensitivity == o.Sensitivity && InvertY == o.InvertY && Fov == o.Fov && Volume == o.Volume && ShowFps == o.ShowFps
                 && HardBots == o.HardBots && CrosshairStyle == o.CrosshairStyle && CrosshairColor == o.CrosshairColor && CrosshairSize == o.CrosshairSize
                 && RenderScale == o.RenderScale && AutoScale == o.AutoScale && Fullscreen == o.Fullscreen && VSync == o.VSync && Name == o.Name && Server == o.Server;
         }
@@ -190,6 +192,7 @@ namespace Pit.App
                     case "class":
                         if (Classes.Parse(v) >= 0) Data.Class = Classes.Parse(v);
                         break;
+                    case "gorb": Data.Gorb = b; break;
                     case "sensitivity": if (isNumber) Data.Sensitivity = d; break;
                     case "invertY": Data.InvertY = b; break;
                     case "fov": if (isNumber) Data.Fov = d; break;
@@ -221,6 +224,7 @@ namespace Pit.App
             var sb = new StringBuilder();
             sb.Append("mode=").Append(Modes.Name(s.Mode)).Append('\n');
             sb.Append("class=").Append(Classes.Keys[Classes.Is(s.Class) ? s.Class : Classes.Rocket]).Append('\n');
+            sb.Append("gorb=").Append(s.Gorb ? "true" : "false").Append('\n');
             sb.Append("sensitivity=").Append(s.Sensitivity.ToString("R", inv)).Append('\n');
             sb.Append("invertY=").Append(s.InvertY ? "true" : "false").Append('\n');
             sb.Append("fov=").Append(s.Fov.ToString("R", inv)).Append('\n');

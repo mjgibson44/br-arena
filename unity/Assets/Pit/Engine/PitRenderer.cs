@@ -130,7 +130,7 @@ namespace Pit.Engine
             if (data.Structures != null) Structures = Built(data.Structures, everywhere);
         }
 
-        private static Mesh Built(StructureMesh from, Bounds everywhere)
+        internal static Mesh Built(StructureMesh from, Bounds everywhere)
         {
             int n = from.VertexCount;
             var at = new Vector3[n];
@@ -244,6 +244,10 @@ namespace Pit.Engine
         private readonly Material solid;
         private readonly Material halo;
         private readonly Material stone;
+        /// <summary>The walls the Gorbs have built, for the bots' views they came from, as of that version of them.</summary>
+        private Mesh walls;
+        private BotViews wallsFor;
+        private int wallsVersion;
 
         private readonly Mesh veilMesh;
         private readonly Mesh sphereMesh;
@@ -588,6 +592,16 @@ namespace Pit.Engine
 
             // What is built on it: solid, like the ground, and drawn with it.
             if (g.Structures != null) cmd.DrawMesh(g.Structures, here, stone, 0, 0);
+            // ...and what the Gorbs have built since the match began, made again whenever that changes.
+            if (bots != null && (bots != wallsFor || bots.WallsVersion != wallsVersion))
+            {
+                if (walls != null) UnityEngine.Object.Destroy(walls);
+                walls = null;
+                wallsFor = bots;
+                wallsVersion = bots.WallsVersion;
+                if (bots.Walls.Blocks.Count > 0) walls = GroundGpu.Built(new StructureMesh(bots.Walls), new Bounds(Vector3.zero, Vector3.one * 100000));
+            }
+            if (walls != null && bots == wallsFor) cmd.DrawMesh(walls, here, stone, 0, 0);
 
             // The sky, wherever the ground left a gap.
             cmd.DrawProcedural(here, sky, 0, MeshTopology.Triangles, 3, 1);

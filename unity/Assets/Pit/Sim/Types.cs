@@ -260,6 +260,18 @@ namespace Pit.Sim
         MatchOver,
         /// <summary>A shell came off the ground or a wall, with its fuse running: Weapon, ProjId, Owner, Pos, Normal, Speed (into what it hit).</summary>
         Bounce,
+        /// <summary>A Gorb built something: Team, Id (what, as a GorbTool), Pos.</summary>
+        GorbBuilt,
+        /// <summary>Something a Gorb built was shot down: Team (whose it was), Id (what), Attacker, Pos.</summary>
+        GorbLost,
+        /// <summary>A Gorb's laser is gathering, to burn at Pos shortly: Team.</summary>
+        GorbLaser,
+        /// <summary>A Gorb made a black hole at Pos: Team.</summary>
+        GorbHole,
+        /// <summary>A turret fired, from From at Pos: Team.</summary>
+        TurretShot,
+        /// <summary>A boost pad threw someone: Team, Who, Pos.</summary>
+        PadThrow,
     }
 
     /// <summary>

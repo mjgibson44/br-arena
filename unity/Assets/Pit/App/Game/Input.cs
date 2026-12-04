@@ -20,6 +20,12 @@ namespace Pit.App
         ClassSecond,
         ClassThird,
         ClassFourth,
+        /// <summary>The 5 key: as the Gorb, the black hole; otherwise, go up to be the Gorb.</summary>
+        ClassFifth,
+        /// <summary>Capture the flag and domination: go up to be your team's Gorb, or come down from it.</summary>
+        Gorb,
+        /// <summary>As the Gorb: turn what is about to be built (a wall, a pad) a quarter of the way round.</summary>
+        GorbTurn,
     }
 
     /// <summary>The keys that are gameplay state: which are held is all that matters.</summary>
@@ -93,6 +99,17 @@ namespace Pit.App
         {
             get { return Scoped ? ZoomSteps[ZoomStep] : 1; }
         }
+        /// <summary>
+        /// The player is their team's Gorb (the game says so, every frame): the mouse moves a cursor
+        /// over the map below instead of turning the view, and the buttons use what the Gorb has.
+        /// </summary>
+        public bool GorbMode;
+        /// <summary>Where the Gorb's cursor is on the screen: -1...1 across (left to right) and down (top to bottom).</summary>
+        public double CursorX, CursorY;
+        /// <summary>How wide the screen is over how high, for moving the cursor as far up as across.</summary>
+        public double Aspect = 16.0 / 9.0;
+        /// <summary>As the Gorb: the main button was pressed (use what is chosen) or the other (fire the laser), and not yet taken.</summary>
+        public bool GorbUse, GorbLaser;
         /// <summary>The controller was the last thing touched (so prompts should name its buttons).</summary>
         public bool UsingPad;
         /// <summary>Keys and buttons that aren't gameplay state.</summary>
@@ -124,6 +141,8 @@ namespace Pit.App
             pulseHeld = false;
             attackBuffer = 0;
             ZoomStep = 0;
+            GorbUse = false;
+            GorbLaser = false;
             pad = new PadState();
         }
 
@@ -168,6 +187,14 @@ namespace Pit.App
                 return;
             }
             UsingPad = false;
+            if (GorbMode)
+            {
+                if (button == 0 && down && !fireHeld) GorbUse = true;
+                if (button == 1 && down && !pulseHeld) GorbLaser = true;
+                if (button == 0) fireHeld = down;
+                else if (button == 1) pulseHeld = down;
+                return;
+            }
             if (button == 0)
             {
                 // (Told every frame while it is held: only the press itself is remembered.)
@@ -189,8 +216,23 @@ namespace Pit.App
             if (Math.Abs(dx) > 3000 || Math.Abs(dy) > 3000) return;
             if (dx == 0 && dy == 0) return;
             UsingPad = false;
+            if (GorbMode)
+            {
+                MoveCursor(dx * CursorPerCount * settings.Data.Sensitivity / DefaultSensitivity, dy * CursorPerCount * settings.Data.Sensitivity / DefaultSensitivity);
+                return;
+            }
             double s = settings.Data.Sensitivity * MYaw * Math.PI / 180 / Zoom;
             Turn(-dx * s, -dy * s * (settings.Data.InvertY ? -1 : 1));
+        }
+
+        /// <summary>How far one mouse count moves the Gorb's cursor, as a part of the screen's height, at the usual sensitivity.</summary>
+        private const double CursorPerCount = 0.0022;
+
+        /// <summary>Move the Gorb's cursor (as parts of the screen's height), keeping it on the screen.</summary>
+        private void MoveCursor(double dx, double dy)
+        {
+            CursorX = Math.Max(-1, Math.Min(1, CursorX + dx / Aspect * 2));
+            CursorY = Math.Max(-1, Math.Min(1, CursorY + dy * 2));
         }
 
         private void Turn(double dYaw, double dPitch)
@@ -230,14 +272,24 @@ namespace Pit.App
                 pad = new PadState();
                 return;
             }
-            if (state.Fire && !pad.Fire) attackBuffer = AttackBuffer;
+            if (GorbMode)
+            {
+                if (state.Fire && !pad.Fire) GorbUse = true;
+                if (state.Pulse && !pad.Pulse) GorbLaser = true;
+            }
+            else if (state.Fire && !pad.Fire) attackBuffer = AttackBuffer;
             if (state.Pulse && !pad.Pulse && Scoped) ZoomStep = (ZoomStep + 1) % ZoomSteps.Length;
             pad = state;
 
             double lx = ShapedLook(state.LookX);
             double ly = ShapedLook(state.LookY);
             if (lx != 0 || ly != 0 || Math.Abs(state.MoveX) > 0.3 || Math.Abs(state.MoveY) > 0.3 || state.Boost || state.Fire || state.Pulse || state.Burst) UsingPad = true;
-            if (lx != 0 || ly != 0)
+            if (GorbMode)
+            {
+                // The right stick moves the cursor: across the screen in about a second.
+                MoveCursor(lx * dt * 1.2, -ly * dt * 1.2);
+            }
+            else if (lx != 0 || ly != 0)
             {
                 double scale = settings.Data.Sensitivity / DefaultSensitivity * Math.PI / 180 * dt / Zoom;
                 Turn(-lx * StickYaw * scale, ly * StickPitch * scale * (settings.Data.InvertY ? -1 : 1));
