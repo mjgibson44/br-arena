@@ -165,6 +165,7 @@ namespace Pit.Sim
                 }
             }
             TimeLeft = def.TimeLimit;
+            RaiseGorbs();
             // (Kills are counted, but it is not kills that end it.)
             ScoreLimit = int.MaxValue;
         }

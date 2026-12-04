@@ -268,7 +268,8 @@ namespace Pit.Sim
             Terrain = rd != null ? new Heightfield(t.Cells, t.CellSize, t.Heights) : t;
             rng = new Rng(seed);
             Player = new PlayerState();
-            Solids = map.Solids;
+            // (A match the Gorbs build in has its own, so that what they build goes when the match does.)
+            Solids = map.Solids != null && map.Objective != null && rd == null ? map.Solids.Copy() : map.Solids;
             glideEnv = new GlideEnv { Terrain = Terrain, Solids = Solids, Tuning = Glide, PlayRadius = map.PlayRadius, Ceiling = map.Ceiling, Events = Events };
             // Bots share the terrain and tuning but nobody needs to hear them land.
             botEnv = new GlideEnv { Terrain = Terrain, Solids = Solids, Tuning = Glide, PlayRadius = map.PlayRadius, Ceiling = map.Ceiling, Events = null };
@@ -763,6 +764,7 @@ namespace Pit.Sim
                 if (t.Body != null) UpdateBotFire(t, dt);
             }
 
+            if (Gorbs != null && !Over) UpdateGorbs(dt);
             if (royale && !Over) UpdateFalls();
             UpdatePickups(dt);
 
@@ -1242,6 +1244,7 @@ namespace Pit.Sim
             int prey = Royale || Objective != null ? t.Prey : NearestPerson(t);
             if (!BotsShoot || Over || prey == NOBODY || !Living(prey))
             {
+                if (BotsShoot) BotShootBuild(t);
                 t.Sees = false;
                 t.Sight = 0;
                 t.Burst = 0;
@@ -1268,6 +1271,7 @@ namespace Pit.Sim
             {
                 t.Sight = 0;
                 t.Burst = 0;
+                BotShootBuild(t);
                 return;
             }
             t.Sight += dt;
@@ -1676,6 +1680,7 @@ namespace Pit.Sim
         {
             double radius = def.SplashRadius;
             bool hitAny = false;
+            if (Builds.Count > 0) SplashBuilds(origin, def, reach, attacker);
             bool anyone = attacker == PLAYER || Royale || Objective != null || IsHuman(attacker);
             for (int i = 0; i < Targets.Count; i++)
             {
@@ -1824,6 +1829,7 @@ namespace Pit.Sim
             t.Alive = false;
             t.Health = 0;
             DropFlag(t.Id);
+            if (t.Body != null) GorbKill(killer, t.Id);
             if (killer == PLAYER) Stats[t.LastHitWeapon].Kills++;
             if (t.Body != null && killer != t.Id) HealKiller(killer);
             if (!Royale && t.Body != null && killer != t.Id) Score(killer);
@@ -1888,6 +1894,7 @@ namespace Pit.Sim
             PlayerState p = Player;
             Deaths++;
             DropFlag(PLAYER);
+            GorbKill(killer, PLAYER);
             p.Velocity.Set(0, 0, 0);
             p.Boosting = false;
             p.Skiing = false;

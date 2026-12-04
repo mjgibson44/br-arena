@@ -42,7 +42,9 @@ namespace Pit.App
         /// <summary>(Enough for sixty-four players and the five places they fight over.)</summary>
         public const int MaxPools = 160;
         /// <summary>Things that are drawn as the bodies are, and are not bodies: the two flags, and the shots that are solids.</summary>
-        private const int Props = 4 + ShotSolids;
+        private const int Props = 4 + ShotSolids + GorbProps;
+        /// <summary>What the Gorbs make that is drawn as a body is, for both sides: two parts to a turret and to a healing station, three arrowheads over a pad, and the heart of a black hole.</summary>
+        private const int GorbProps = 2 * (2 * 4 + 2 * 3 + 3 * 4 + 1);
         /// <summary>How many shots at once may be drawn as solids: any more are flat shapes of light for the frame.</summary>
         public const int ShotSolids = 120;
 
@@ -72,6 +74,37 @@ namespace Pit.App
         /// <summary>Bodies to draw this frame, furthest first: the first BodyCount of these.</summary>
         public readonly BodyInstance[] Bodies;
         public int BodyCount;
+        /// <summary>
+        /// The walls the Gorbs have built, which are drawn as what is built on the map is, and a
+        /// number that changes whenever they do (so that whatever draws them knows to make them again).
+        /// </summary>
+        public readonly Solids Walls = new Solids();
+        public int WallsVersion;
+        private int wallsKey;
+
+        /// <summary>Call once a frame with the world, after what is built is drawn: keeps <see cref="Walls"/> up to date.</summary>
+        public void SetWalls(World world, bool any)
+        {
+            int key = 0;
+            if (any)
+            {
+                for (int i = 0; i < world.Builds.Count; i++)
+                {
+                    Build b = world.Builds[i];
+                    if (b.Active && b.Block != null) key = key * 31 + b.Id;
+                }
+            }
+            if (key == wallsKey) return;
+            wallsKey = key;
+            Walls.Blocks.Clear();
+            for (int i = 0; i < world.Builds.Count; i++)
+            {
+                Build b = world.Builds[i];
+                if (b.Active && b.Block != null) Walls.Blocks.Add(b.Block);
+            }
+            WallsVersion++;
+        }
+
         /// <summary>Distance over which haze dims far-off orbs.</summary>
         private const double HazeDistance = 1500.0;
 

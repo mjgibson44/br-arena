@@ -73,6 +73,8 @@ namespace Pit.Sim
         public const int Trim = 2;
         /// <summary>The floor of a place to hold: nobody's colour.</summary>
         public const int Mark = 4;
+        /// <summary>A wall a Gorb built: add the team's number. (Drawn with what the Gorbs build, not with the map.)</summary>
+        public const int GorbWall = 8;
 
         /// <summary>A floor this far above a body's feet is stepped up onto; anything higher is a wall.</summary>
         public const double StepUp = 1.2;
@@ -99,6 +101,14 @@ namespace Pit.Sim
             b.MaxZ = z + ez;
             Blocks.Add(b);
             return b;
+        }
+
+        /// <summary>Another, with the same blocks: for a match that will build more of its own, and must not add them to the map's.</summary>
+        public Solids Copy()
+        {
+            var s = new Solids();
+            s.Blocks.AddRange(Blocks);
+            return s;
         }
 
         // --- bodies ------------------------------------------------------------------------------

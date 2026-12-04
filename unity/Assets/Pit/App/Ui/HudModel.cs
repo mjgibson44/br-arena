@@ -232,6 +232,25 @@ namespace Pit.App
         /// <summary>The menu is up over the game: the end-of-match banner is in the menu while it is, not here.</summary>
         public bool MenuUp;
 
+        // --- The Gorb, when the player is one (set by the game each frame) ---
+
+        /// <summary>The player is their team's Gorb: what is shown is what it has, not health and weapons.</summary>
+        public bool Gorb;
+        /// <summary>Orbos in hand, written out.</summary>
+        public string GorbOrbos = "";
+        /// <summary>What is chosen (a GorbTool, as a number).</summary>
+        public int GorbChosen;
+        /// <summary>A line for each thing it can do: its name, what it costs, how many are up.</summary>
+        public readonly string[] GorbLines = { "", "", "", "", "", "" };
+        public readonly bool[] GorbAfford = new bool[6];
+        /// <summary>Under the list: why the last thing asked for could not be done, or how to use what is chosen.</summary>
+        public string GorbHint = "";
+        public bool GorbHintBad;
+        /// <summary>Where the cursor is on the screen, in the HUD's own units, and whether what is chosen can go where it points.</summary>
+        public bool CursorShown;
+        public double CursorX, CursorY;
+        public bool CursorOk;
+
         // --- Read by the view ---
 
         internal HudSettings Settings;
@@ -806,7 +825,8 @@ namespace Pit.App
             }
 
             // --- shot down: count the seconds until you are back ---
-            bool waiting = p.Down && p.Alive;
+            // (Up in the cloud as the Gorb is not waiting for anything.)
+            bool waiting = p.Down && p.Alive && !world.PlayerGorb && !double.IsInfinity(p.RespawnAt);
             int count = waiting ? (int)Math.Ceiling(Math.Max(0, p.RespawnAt - world.Time)) : -1;
             if (count != lastCount)
             {

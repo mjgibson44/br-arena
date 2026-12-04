@@ -421,6 +421,7 @@ namespace Pit.App
             // The world announced where the player starts: face the way that says.
             DrainEvents();
             Input.SetView(spawnYaw, 0);
+            GorbBegin();
             if (net != null)
             {
                 string game = mode == GameMode.Deathmatch ? "deathmatch" : mode == GameMode.Teams ? "team royale" : mode == GameMode.Duos ? "duos" : "solo royale";
@@ -508,6 +509,7 @@ namespace Pit.App
 
         private void Act(InputAction action)
         {
+            if (GorbAct(action)) return;
             switch (action)
             {
                 case InputAction.Pause:
@@ -634,6 +636,8 @@ namespace Pit.App
         private string BotName(int id)
         {
             string name;
+            int gorb = Consts.GorbTeam(id);
+            if (gorb >= 0) return GorbName(gorb);
             return people.TryGetValue(id, out name) ? name : Looks.BotName(id);
         }
 
@@ -760,6 +764,8 @@ namespace Pit.App
         private Rgb3 ColorOf(int owner)
         {
             Rgb3 c;
+            int gorb = Consts.GorbTeam(owner);
+            if (gorb >= 0) return Looks.Rgb(Looks.TeamHex[gorb]);
             return colors.TryGetValue(owner, out c) ? c : Rgb3.White;
         }
 
@@ -969,6 +975,15 @@ namespace Pit.App
                     Sfx.Land(e.Speed);
                     break;
 
+                case EventType.GorbBuilt:
+                case EventType.GorbLost:
+                case EventType.GorbLaser:
+                case EventType.GorbHole:
+                case EventType.TurretShot:
+                case EventType.PadThrow:
+                    HandleGorb(e, playing);
+                    break;
+
                 case EventType.Fire:
                 {
                     if (e.Owner != Consts.Player)
@@ -1058,7 +1073,7 @@ namespace Pit.App
                     }
                     string how = classDeath ? "CHANGING CLASS" : e.Fell ? "OVER THE EDGE" : e.Attacker == Consts.Player ? "YOUR OWN BLAST" : "SHOT DOWN";
                     string sub = classDeath ? "back as " + Looks.A(world.Player.NextClass)
-                        : e.Fell || e.Attacker < 0 ? "" : "by " + (world.Royale || world.Objective != null || people.ContainsKey(e.Attacker) ? BotName(e.Attacker) : "a bot");
+                        : Consts.GorbTeam(e.Attacker) >= 0 ? "by " + GorbName(Consts.GorbTeam(e.Attacker)) : e.Fell || e.Attacker < 0 ? "" : "by " + (world.Royale || world.Objective != null || people.ContainsKey(e.Attacker) ? BotName(e.Attacker) : "a bot");
                     if (world.Royale)
                     {
                         int left = world.Player.Lives;
@@ -1447,6 +1462,7 @@ namespace Pit.App
                         cmd.Yaw = Input.Yaw;
                         cmd.Pitch = Input.Pitch;
                     }
+                    GorbCommand();
                     // (A new match can start in the middle of this: carry on with whichever world is current.)
                     World.Step(cmd);
                     DrainEvents();
@@ -1466,12 +1482,14 @@ namespace Pit.App
             Vec3 eye = Camera.Eye;
             Bots.Update(w, alpha, fxDt, eye, Effects, Camera);
             ObjectiveViews.Draw(w, alpha, eye, Effects, Bots);
+            DrawGorbs(w, alpha, eye);
             PickupViews.Draw(w, alpha, eye, Effects);
             if (BotViews.Parade) projectiles.Parade(Camera, ColorOf(Consts.Player));
             projectiles.Update(alpha, fxDt, eye, Effects, Bots);
             Effects.Update(fxDt, eye);
             if (State == GameState.Playing)
             {
+                GorbHud();
                 Hud.Update(dt, w, Camera, viewWidth, viewHeight);
                 if (!w.Royale && w.Objective == null) ShowScores();
             }
@@ -1550,6 +1568,7 @@ namespace Pit.App
             // (Online: whatever is left of a correction to where you are, being eased away.)
             NetOffset(Camera.Eye);
             PlayTime += dt;
+            if (GorbView(alpha)) return;
             // View angles come straight from the hand: no interpolation, no added latency, and nothing
             // else ever turns, tilts or shakes the view.
             Camera.Yaw = Input.Yaw;

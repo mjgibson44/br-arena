@@ -205,24 +205,79 @@ namespace Pit.App
             // (Back to front, in the order the page stacked them.)
             Vignette();
             WorldMarks();
-            if (!m.Spectating)
+            if (m.Gorb)
             {
-                Crosshair();
-                HitMarker();
+                Status();
+                GorbPanel();
+                GorbCursor();
             }
-            BuffTag();
-            Death();
-            SelfCorner();
-            Status();
-            BoostTank();
-            HealthBar();
-            Tiles();
+            else
+            {
+                if (!m.Spectating)
+                {
+                    Crosshair();
+                    HitMarker();
+                }
+                BuffTag();
+                Death();
+                SelfCorner();
+                Status();
+                BoostTank();
+                HealthBar();
+                Tiles();
+            }
             Fps();
             Feed();
             Toast();
             Announce();
             Banner();
             d.ClearShadow();
+        }
+
+        // --- The Gorb: what it has, and where its cursor is ---
+
+        private static readonly Face FGorbTitle = new Face(11.5, true, 0.16);
+        private static readonly Face FGorbOrbos = new Face(34, true);
+        private static readonly Face FGorbLine = new Face(13, true, 0.04);
+        private static readonly Face FGorbHint = new Face(12, false, 0.05);
+        private static readonly uint OrboColor = Hex(0x9be8ff);
+
+        /// <summary>Bottom left: orbos in hand, and the five things to spend them on, the chosen one lit.</summary>
+        private void GorbPanel()
+        {
+            const double w = 300;
+            double lineH = 24;
+            int rows = m.GorbLines.Length;
+            double h = 18 + LineH(34) + 10 + lineH * rows + 12 + LineH(12) + 16;
+            double x = 22;
+            double y = H - 22 - h;
+            d.Box(x, y, w, h, 8, Panel, PanelEdge, 1);
+            double top = y + 14;
+            Put("GORB  ·  ORBOS", FGorbTitle, x + 16, top + Asc(11.5), 0, Dim);
+            Put(m.GorbOrbos, FGorbOrbos, x + w - 16, top + 8 + Asc(34), 1, OrboColor);
+            top += LineH(34) + 10;
+            for (int i = 0; i < rows; i++)
+            {
+                bool chosen = m.GorbChosen == i;
+                double ly = top + i * lineH;
+                if (chosen) d.FillRoundRect(x + 8, ly - 2, w - 16, lineH, 5, Rgba(255, 255, 255, 0.12));
+                uint c = !m.GorbAfford[i] ? Dim : chosen ? Accent : TextColor;
+                Put(m.GorbLines[i], FGorbLine, x + 16, ly + 4 + Asc(13), 0, c);
+            }
+            top += lineH * rows + 12;
+            d.TextFit(m.GorbHint, x + 16, top + Asc(12), 12, false, m.GorbHintBad ? Low : Dim, w - 32, 0.05);
+        }
+
+        /// <summary>The cursor: a ring with a dot, white where what is chosen can go, red where it cannot.</summary>
+        private void GorbCursor()
+        {
+            if (!m.CursorShown) return;
+            double cx = m.CursorX;
+            double cy = m.CursorY;
+            uint c = m.CursorOk ? TextColor : Low;
+            d.StrokeCircle(cx, cy, 11, CrossOutline, 4);
+            d.StrokeCircle(cx, cy, 11, c, 2);
+            d.FillCircle(cx, cy, 2.5, c);
         }
 
         // --- Tools ---

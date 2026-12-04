@@ -11,7 +11,7 @@
 //   -pitdemo             start a match at once and let the game play itself
 //   -pitmode <name>      ...of this kind: deathmatch, royale, duos, teams (which is trios), ctf or
 //                        domination (the settings are left alone)
-//   -pitclass <name>     ...as this class: light, rocket, sniper or heavy
+//   -pitclass <name>     ...as this class: light, rocket, sniper or heavy (or gorb: capture the flag and domination only)
 //   -pitshot <file.png>  save a picture of the frame, then quit
 //   -pitshot-after <s>   ...this many seconds in (6, if not given)
 //   -pitshot-size <WxH>  ...as it would be in a window of this many pixels (or WxH@2 for a dense
@@ -113,6 +113,8 @@ namespace Pit.Engine
                 if (Pit.Sim.Modes.TryParse(modeAsked, out asked)) game.Settings.Data.Mode = asked;
             }
             if (classAsked != null && Pit.Sim.Classes.Parse(classAsked) >= 0) game.Settings.Data.Class = Pit.Sim.Classes.Parse(classAsked);
+            // (The Gorb is not a class on the ground: it is asked for in the match. See Sim/Gorb.cs.)
+            if (classAsked == "gorb") game.StartAsGorb = true;
             game.Log = Debug.Log;
             game.Menu.OnQuit = Quit;
 

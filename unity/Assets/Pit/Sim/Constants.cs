@@ -141,6 +141,17 @@ namespace Pit.Sim
         public const int Player = -1;
         /// <summary>In place of either: nobody did (the ground gave way, say).</summary>
         public const int Nobody = -2;
+        /// <summary>In place of a target id: a team's Gorb did this (its laser, or something it built). See Gorb.cs.</summary>
+        public static int GorbId(int team)
+        {
+            return -10 - team;
+        }
+
+        /// <summary>The team whose Gorb an id is, or -1 if it is nobody's Gorb.</summary>
+        public static int GorbTeam(int id)
+        {
+            return id == -10 ? 0 : id == -11 ? 1 : -1;
+        }
 
         public const int WRocket = 0;
         public const int WOrb = 1;
