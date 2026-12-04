@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The HUD and the menus as a command-line tool: no Unity needed. It compiles the very files
+       the game does, held to the C# that Unity accepts, paints each screen into a PNG with a small
+       rasteriser of its own, and checks that the menus answer to the mouse, the keys and the pad,
+       and that the HUD makes no litter once it is running. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Pit.Tools</RootNamespace>
+    <AssemblyName>UiPreview</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../Assets/Pit/Sim/**/*.cs" LinkBase="Sim" />
+    <Compile Include="../../Assets/Pit/App/Ui/**/*.cs" LinkBase="Ui" />
+    <Compile Include="../../Assets/Pit/App/Game/Looks.cs" LinkBase="App" />
+    <Compile Include="../../Assets/Pit/App/Game/Settings.cs" LinkBase="App" />
+    <Compile Include="../../Assets/Pit/App/Render/Camera.cs" LinkBase="App" />
+    <None Include="Glyphs.swift" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

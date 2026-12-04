@@ -1,0 +1,14 @@
+{
+    "name": "Pit.Engine",
+    "rootNamespace": "Pit.Engine",
+    "references": ["Pit.Sim", "Pit.Audio", "Pit.App", "Unity.InputSystem"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

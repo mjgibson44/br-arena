@@ -1,0 +1,20 @@
+# What Unity makes for itself, and what the command-line tools build.
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/Build/
+/obj/
+*.csproj.user
+/*.csproj
+/*.sln
+/*.slnx
+/Assets/Plugins/Editor/JetBrains*
+.vs/
+.idea/
+
+/Tools/*/bin/
+/Tools/*/obj/
+/Server/bin/
+/Server/obj/
+/Tools/parity/out/

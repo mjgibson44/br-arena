@@ -1,0 +1,14 @@
+{
+    "name": "Pit.Net",
+    "rootNamespace": "Pit.Net",
+    "references": ["Pit.Sim"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": ["PIT_ONLINE"],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The whole game, less the part that needs Unity, as a command-line tool: it loads the arena,
+       plays matches by itself with nothing on screen, and says what went wrong, how long a frame
+       took and how much litter it left. It compiles the very files the game does, held to the C#
+       that Unity accepts. See unity/README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Pit.Tools</RootNamespace>
+    <AssemblyName>GameTest</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../Assets/Pit/Sim/**/*.cs" LinkBase="Sim" />
+    <Compile Include="../../Assets/Pit/Audio/**/*.cs" LinkBase="Audio" />
+    <Compile Include="../../Assets/Pit/App/**/*.cs" LinkBase="App" />
+  </ItemGroup>
+
+</Project>
