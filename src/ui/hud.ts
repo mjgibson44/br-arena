@@ -123,6 +123,12 @@ export class Hud {
   private readonly deathCount: HTMLDivElement;
   private readonly buff: HTMLDivElement;
   private lastBuff = -1;
+  /** Out of the match and flying about: the gauges that are yours alone are put away. */
+  private freeCam = false;
+  /** The free camera's keys, along the bottom while it is flying. */
+  private readonly freeKeys: HTMLDivElement;
+  /** A result has been shown this match, for Space to put away and bring back. */
+  private bannerShown = false;
   private lastCount = -1;
   private readonly healthValue: HTMLSpanElement;
   // The two tiles: the number in the middle of each, and the tile itself, to sweep and light up.
@@ -271,6 +277,17 @@ export class Hud {
     this.bannerSub = el('div', 'banner-sub');
     this.bannerStats = el('div', 'banner-stats');
     this.banner.append(this.bannerTitle, this.bannerSub, this.bannerStats, el('div', 'banner-hint', 'Enter — new match   ·   Esc — menu'));
+    this.freeKeys = el('div', 'free-keys');
+    const freeKey = (key: string, what: string, cls = ''): void => {
+      const item = el('span', `free-key ${cls}`);
+      item.append(el('kbd', '', key), el('span', '', what));
+      this.freeKeys.append(item);
+    };
+    freeKey('W A S D', 'fly');
+    freeKey('LMB', 'up');
+    freeKey('RMB', 'down');
+    freeKey('SHIFT', 'faster');
+    freeKey('SPACE', 'results', 'free-results');
 
     this.root.append(
       this.vignette,
@@ -289,6 +306,7 @@ export class Hud {
       this.toastNode,
       this.announceNode,
       this.banner,
+      this.freeKeys,
     );
     parent.append(this.root);
     this.applySettings();
@@ -385,7 +403,10 @@ export class Hud {
     this.lastMates.fill(-1);
     this.feed.replaceChildren();
     this.banner.classList.add('hidden');
-    this.root.classList.remove('spectating');
+    this.bannerShown = false;
+    this.freeKeys.classList.remove('has-results');
+    this.root.classList.remove('spectating', 'freecam');
+    this.freeCam = false;
     for (const n of this.numbers) {
       n.life = 0;
       n.node.style.opacity = '0';
@@ -442,6 +463,11 @@ export class Hud {
     window.setTimeout(() => line.remove(), FEED_LIFE_MS);
   }
 
+  /** Put the result away, or bring it back (with nothing to show, there is nothing to do). */
+  toggleBanner(): void {
+    if (this.bannerShown) this.banner.classList.toggle('hidden');
+  }
+
   /** How the match ended for the player, across the middle of the screen until the next one. */
   showBanner(title: string, sub: string, won: boolean, stats?: MatchStats): void {
     this.bannerStats.replaceChildren();
@@ -471,6 +497,8 @@ export class Hud {
     this.bannerSub.textContent = sub;
     this.banner.classList.toggle('won', won);
     this.banner.classList.remove('hidden');
+    this.bannerShown = true;
+    this.freeKeys.classList.add('has-results');
   }
 
   /**
@@ -648,6 +676,11 @@ export class Hud {
       this.death.classList.toggle('hidden', !waiting);
       this.root.classList.toggle('spectating', waiting || !p.alive);
       if (waiting) this.deathCount.textContent = `Back in ${count}`;
+    }
+    // Out of it for good, and flying the free camera: nothing of your own left to keep an eye on.
+    if (p.alive === this.freeCam) {
+      this.freeCam = !p.alive;
+      this.root.classList.toggle('freecam', this.freeCam);
     }
 
     if (world.royale) this.updateRoyale(world);

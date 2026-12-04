@@ -30,7 +30,7 @@ export class Input {
   onLockChange?: (locked: boolean) => void;
   onLockError?: () => void;
   /** Keys that aren't gameplay state. */
-  onAction?: (action: 'pause' | 'respawn' | 'restart') => void;
+  onAction?: (action: 'pause' | 'respawn' | 'restart' | 'space') => void;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly settings: Settings;
@@ -157,8 +157,21 @@ export class Input {
     if (this.attackBuffer > 0) this.attackBuffer -= dt;
   }
 
+  /** Are the mouse buttons down? (Left fires and right pulses; out of the match they fly the camera up and down.) */
+  get leftHeld(): boolean {
+    return this.fireHeld;
+  }
+  get rightHeld(): boolean {
+    return this.pulseHeld;
+  }
+
+  /** Is this key down? (For whatever is moved per frame rather than per tick, such as the spectator's camera.) */
+  held(code: string): boolean {
+    return this.down.has(code);
+  }
+
   /** +1 / -1 / 0 for a pair of opposing directions; the most recent press wins. */
-  private axis(posA: string, posB: string, negA: string, negB: string): number {
+  axis(posA: string, posB: string, negA: string, negB: string): number {
     const pos = Math.max(this.heldSeq(posA), this.heldSeq(posB));
     const neg = Math.max(this.heldSeq(negA), this.heldSeq(negB));
     if (pos === 0 && neg === 0) return 0;
@@ -236,6 +249,10 @@ export class Input {
       case 'Enter':
       case 'NumpadEnter':
         this.onAction?.('restart');
+        break;
+      case 'Space':
+        // (Held, it boosts; a press on its own means something only out of the match.)
+        this.onAction?.('space');
         break;
       case 'KeyP':
         this.onAction?.('pause');

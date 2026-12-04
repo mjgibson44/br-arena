@@ -56,6 +56,15 @@ const upV = vec3();
 const muzzle = new THREE.Vector3();
 const camFwd = new THREE.Vector3();
 
+/** The spectator's camera: cruising speed, with Shift held, and how quickly it gets up to speed (per second). */
+const FREE_SPEED = 45;
+const FREE_FAST = 4;
+const FREE_ACCEL = 6;
+/** It keeps this far off the sand, under this ceiling, and no further out than this past the edge of the arena. */
+const FREE_CLEARANCE = 3;
+const FREE_CEILING = 900;
+const FREE_EDGE = 250;
+
 const WHITE: readonly [number, number, number] = [1, 1, 1];
 /** You, and anyone on your side: always this orange, which nobody else comes near. */
 const OURS = 0xff7a2a;
@@ -171,6 +180,9 @@ export class Game {
   private spawnYaw = 0;
   private sprayDebt = 0;
   private warnedBounds = false;
+  /** Out of the match: where the free camera is, and how it is moving. Null while there is a player to look out of. */
+  private freeCam: THREE.Vector3 | null = null;
+  private readonly freeVel = new THREE.Vector3();
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.gfx = new Gfx(canvas, this.settings.antialias, this.settings.lowLatency);
@@ -235,6 +247,9 @@ export class Game {
         // Step through the spawn points in turn, so the key always takes you somewhere new.
         if (this.world.royale) this.hud.toast('No respawning in a battle royale: lives are what bring you back', 2.5);
         else this.world.respawnPlayer(this.nextSpawn++);
+      } else if (action === 'space') {
+        // Out of it, with the free camera: put the result away to see the match, or bring it back.
+        if (!this.world.player.alive) this.hud.toggleBanner();
       } else if (action === 'restart') {
         // Once a battle royale is decided for you, Enter starts the next.
         const w = this.world;
@@ -1200,7 +1215,7 @@ export class Game {
     const ground = terrain.height(cam.position.x, cam.position.z);
     const altitude = Math.max(0, cam.position.y - GLIDE_HOVER - ground);
     const pool = Math.max(0, 1 - altitude / 16);
-    if (pool > 0) {
+    if (pool > 0 && p.alive) {
       effects.frameLight(cam.position.x, ground + GLIDE_HOVER * 0.9, cam.position.z, 0.22 * pool, 0.2 * pool, 0.16 * pool, 8.5 + altitude * 0.6);
     }
 
@@ -1237,6 +1252,53 @@ export class Game {
     this.warnedBounds = p.outOfBounds;
   }
 
+  /** Move the spectator's camera on for `dt` seconds: where it looks is forward, and the left and right mouse buttons go straight up and down. */
+  private flyFree(dt: number): void {
+    const pos = this.freeCam;
+    if (!pos || dt <= 0) return;
+    const { input, world } = this;
+    const steer = this.state === 'playing' && input.active;
+    const fwdAxis = steer ? input.axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown') : 0;
+    const sideAxis = steer ? input.axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft') : 0;
+    const upAxis = steer ? (input.leftHeld ? 1 : 0) - (input.rightHeld ? 1 : 0) : 0;
+    const fast = steer && (input.held('ShiftLeft') || input.held('ShiftRight'));
+    angleVectors(input.yaw, input.pitch, fwd, rightV, upV);
+    let wx = fwd.x * fwdAxis + rightV.x * sideAxis;
+    let wy = fwd.y * fwdAxis + rightV.y * sideAxis + upAxis;
+    let wz = fwd.z * fwdAxis + rightV.z * sideAxis;
+    const len = Math.hypot(wx, wy, wz);
+    const speed = FREE_SPEED * (fast ? FREE_FAST : 1);
+    if (len > 1e-6) {
+      wx *= speed / len;
+      wy *= speed / len;
+      wz *= speed / len;
+    }
+    // Eased in and out, so the view glides rather than jerks.
+    const k = 1 - Math.exp(-FREE_ACCEL * dt);
+    const v = this.freeVel;
+    v.x += (wx - v.x) * k;
+    v.y += (wy - v.y) * k;
+    v.z += (wz - v.z) * k;
+    pos.addScaledVector(v, dt);
+
+    // Not out past the edge of everything, not into the sand, and not up into the sky for good.
+    const limit = world.map.playRadius + FREE_EDGE;
+    const r = Math.hypot(pos.x, pos.z);
+    if (r > limit) {
+      pos.x *= limit / r;
+      pos.z *= limit / r;
+    }
+    const floor = world.terrain.height(pos.x, pos.z) + FREE_CLEARANCE;
+    if (pos.y < floor) {
+      pos.y = floor;
+      if (v.y < 0) v.y = 0;
+    }
+    if (pos.y > FREE_CEILING) {
+      pos.y = FREE_CEILING;
+      if (v.y > 0) v.y = 0;
+    }
+  }
+
   private updateView(dt: number, alpha: number): void {
     const { world, input, gfx } = this;
     const p = world.player;
@@ -1252,6 +1314,17 @@ export class Game {
     // (Online: whatever is left of a correction to where you are, being eased away.)
     const net = this.net;
     if (net && net.world === world) cam.position.set(cam.position.x + net.offset.x, cam.position.y + net.offset.y, cam.position.z + net.offset.z);
+    // Out of the match: the eye is set free, from where it was left, to go and watch whatever it likes.
+    if (p.alive) {
+      this.freeCam = null;
+    } else {
+      if (!this.freeCam) {
+        this.freeCam = cam.position.clone();
+        this.freeVel.set(0, 0, 0);
+      }
+      this.flyFree(dt);
+      cam.position.copy(this.freeCam);
+    }
     this.groundUniforms.camPos.value.copy(cam.position);
     // What is left of the ground, in a battle royale.
     const fallen = this.groundUniforms.collapse.value;

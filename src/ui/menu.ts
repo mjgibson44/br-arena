@@ -37,6 +37,7 @@ const CONTROLS: [string, string][] = [
   ['Left click', 'Blast Orb'],
   ['Right click', 'Pulse Repeater — hold'],
   ['K', 'Respawn (deathmatch)'],
+  ['Out of it', 'Free camera — W A S D fly, left click up, right click down, Shift faster, Space hides the result'],
   ['Enter', 'New match, once a battle royale is over'],
   ['Esc', 'Menu'],
 ];

@@ -848,6 +848,53 @@ body {
   display: none;
 }
 
+/* Out of it for good, with the free camera: none of your own gauges, only the match. */
+.hud.freecam .self,
+.hud.freecam .boost,
+.hud.freecam .hp,
+.hud.freecam .tiles,
+.hud.freecam .buff,
+.hud.freecam .vignette,
+.hud.freecam .damage-layer {
+  display: none;
+}
+
+/* The free camera's keys, along the bottom of the screen while it is flying. */
+.free-keys {
+  display: none;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  gap: 18px;
+  padding: 8px 16px;
+  white-space: nowrap;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+}
+.hud.freecam .free-keys {
+  display: flex;
+}
+.free-key {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.free-key kbd {
+  padding: 2px 6px;
+  font: 600 10px var(--mono-font);
+  letter-spacing: 0.1em;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.free-keys:not(.has-results) .free-results {
+  display: none;
+}
+
 .damage-layer {
   position: absolute;
   inset: 0;
