@@ -23,6 +23,10 @@ namespace Pit.App
         public Float4 Glow;
         /// <summary>0...1: how white a hit has just turned it.</summary>
         public float Flash;
+        /// <summary>0...1: how much of its health it has lost, which shows as cracks across it (0 for none).</summary>
+        public float Damage;
+        /// <summary>Which cracks it gets: each body its own, the same from one frame to the next.</summary>
+        public float Seed;
         /// <summary>Which solid: see BodyShapes.</summary>
         public int Shape;
         public double Distance;
@@ -50,6 +54,8 @@ namespace Pit.App
         public static bool Flat;
         /// <summary>For a picture of them: stand the bots in a row in front of the eye, as one of each class in turn.</summary>
         public static bool Parade;
+        /// <summary>On parade, how much of its health each has lost (0...1), to see the cracks; below 0, what it really has.</summary>
+        public static double ParadeDamage = -1;
 
         private struct View
         {
@@ -207,6 +213,10 @@ namespace Pit.App
                     // (The close glow a little stronger than it was for the flat shapes, which it lay across and lit.)
                     body.Glow = new Float4(wide, Math.Min(1, wideStrength), close, closeStrength * 1.3);
                     body.Flash = (float)f;
+                    // Health lost shows as cracks all over it, which darken and widen as it is worn down.
+                    double lost = parade != null && ParadeDamage >= 0 ? ParadeDamage : 1 - t.Health / Math.Max(1, t.MaxHealth);
+                    body.Damage = (float)Math.Max(0, Math.Min(1, lost));
+                    body.Seed = (float)(v.Phase % 97.0);
                     body.Shape = shape;
                     body.Distance = dist;
                     Add(body);
@@ -287,6 +297,8 @@ namespace Pit.App
             double wide = Math.Max(glow, dist * 0.012 / Looks.Zoom);
             body.Glow = new Float4(wide, Math.Min(1, glowStrength * haze), wide * 0.45, glowStrength * 1.2 * haze);
             body.Flash = (float)flash;
+            body.Damage = 0;
+            body.Seed = 0;
             body.Shape = shape;
             body.Distance = dist;
             Add(body);

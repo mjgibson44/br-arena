@@ -25,6 +25,7 @@
 //                        yaw 0 is towards -z and 90 towards -x; pitch below 0 is downwards)
 //   -pitparade           the bots stood in a row in front of you, to look at them, and one of each
 //                        class's shots hung over them
+//   -pitdamage <0..1>    ...each of them as cracked as one that has lost this much of its health
 //   -pitzoom <1|2>       as a Sniper, the scope held at its first step (4x) or its second (8x)
 //
 // The picture is drawn for the purpose, not copied off the screen, so it can be taken with no
@@ -174,6 +175,11 @@ namespace Pit.Engine
                     if (int.TryParse(args[++i], out n) && n > 0 && n < 256) botsAsked = n;
                 }
                 else if (a == "-pitparade") BotViews.Parade = true;
+                else if (a == "-pitdamage" && i + 1 < args.Length)
+                {
+                    double d;
+                    if (double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out d) && d >= 0 && d <= 1) BotViews.ParadeDamage = d;
+                }
                 else if (a == "-pitzoom" && i + 1 < args.Length)
                 {
                     int n;

@@ -612,7 +612,8 @@ namespace Pit.Engine
                 block.SetVector(BodyPosReachId, V(b.PosReach));
                 block.SetVector(BodyTurnId, V(b.Turn));
                 block.SetVector(BodyColorId, colour);
-                block.SetVector(BodyFlashId, new Vector4(b.Flash, 0, 0, 0));
+                // (z: how many of a ball's radius one unit of this solid is, so that cracks come out as big on every shape.)
+                block.SetVector(BodyFlashId, new Vector4(b.Flash, b.Damage, (float)BodyShapes.Reach(b.Shape), b.Seed));
                 cmd.DrawMesh(bodyMeshes[b.Shape >= 0 && b.Shape < bodyMeshes.Length ? b.Shape : BodyShapes.Round], here, solid, 0, 0, block);
             }
 

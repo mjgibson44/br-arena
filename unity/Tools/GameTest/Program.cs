@@ -54,7 +54,7 @@ namespace Pit.Tools
             for (int i = 0; i < game.Bots.BodyCount; i++)
             {
                 BodyInstance b = game.Bots.Bodies[i];
-                if (!Finite(b.PosReach) || !Finite(b.Turn) || !Finite(b.Color) || !Finite(b.Glow) || !Finite(b.Flash)) return false;
+                if (!Finite(b.PosReach) || !Finite(b.Turn) || !Finite(b.Color) || !Finite(b.Glow) || !Finite(b.Flash) || !Finite(b.Damage)) return false;
                 // A quaternion that is not of length 1 would stretch the body.
                 double turn = Math.Sqrt(b.Turn.X * b.Turn.X + b.Turn.Y * b.Turn.Y + b.Turn.Z * b.Turn.Z + b.Turn.W * b.Turn.W);
                 if (Math.Abs(turn - 1) > 1e-3 || b.Shape < 0 || b.Shape >= BodyShapes.All) return false;
